@@ -1,0 +1,1041 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local VIM = game:GetService("VirtualInputManager")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local LP = Players.LocalPlayer
+local Cam = workspace.CurrentCamera
+
+local S = {
+	Headless = false, Korblox = false,
+	KillerChams = false, SurvivorChams = false,
+	Stretch = false, StretchVal = 0.75,
+	FOVStretch = false, FOV = 90,
+	AutoSkill = false, Perfect = true,
+	Spectator = true, Speed = false, SpeedVal = 16,
+	Fly = false, FlySpeed = 50,
+	Particles = false, Graphics = false, Shadows = false,
+	FPSUnlock = false, FPSCap = 0,
+	PotatoMode = false,          -- FPS Boost baru
+	DBDMovement = false,         -- DBD style camera lag
+	DBDIntensity = 0.35,         -- seberapa kuat lag-nya
+	RedLight = false,
+	RedLightCol = Color3.fromRGB(255, 40, 40),
+	KillerCol = Color3.fromRGB(255, 50, 50),
+	SurvivorCol = Color3.fromRGB(50, 180, 255),
+	Cursor = true,
+	Panel = true
+}
+
+local flying, flyBV, flyBG = false, nil, nil
+local isSkill, lastSkill = false, 0
+local ActiveK, ActiveS = {}, {}
+local ConfigFolder = "BZX_Configs"
+local ConfigNameBox
+local currentOffset = Vector3.zero
+local lastCamCF = nil
+
+pcall(function()
+	if CoreGui:FindFirstChild("VD_Hub") then CoreGui.VD_Hub:Destroy() end
+end)
+
+-- ========== GUI ==========
+local SG = Instance.new("ScreenGui")
+SG.Name = "VD_Hub"
+SG.ResetOnSpawn = false
+SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+SG.IgnoreGuiInset = true
+SG.DisplayOrder = 999999999
+SG.Parent = CoreGui
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 480, 0, 400)
+Main.Position = UDim2.new(0.5, -240, 0.5, -200)
+Main.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = SG
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 34)
+TitleBar.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = Main
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 10)
+
+local TitleFix = Instance.new("Frame")
+TitleFix.Size = UDim2.new(1, 0, 0, 12)
+TitleFix.Position = UDim2.new(0, 0, 1, -12)
+TitleFix.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+TitleFix.BorderSizePixel = 0
+TitleFix.Parent = TitleBar
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -50, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "BZX HUB"
+Title.TextColor3 = Color3.fromRGB(240, 240, 245)
+Title.TextSize = 14
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.new(0, 26, 0, 26)
+Close.Position = UDim2.new(1, -30, 0.5, -13)
+Close.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+Close.Text = "×"
+Close.TextColor3 = Color3.fromRGB(220, 220, 230)
+Close.TextSize = 16
+Close.Font = Enum.Font.GothamBold
+Close.BorderSizePixel = 0
+Close.Parent = TitleBar
+Instance.new("UICorner", Close).CornerRadius = UDim.new(0, 6)
+Close.MouseButton1Click:Connect(function() Main.Visible = false S.Panel = false end)
+
+local Side = Instance.new("Frame")
+Side.Size = UDim2.new(0, 110, 1, -42)
+Side.Position = UDim2.new(0, 6, 0, 38)
+Side.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+Side.BorderSizePixel = 0
+Side.Parent = Main
+Instance.new("UICorner", Side).CornerRadius = UDim.new(0, 8)
+
+local Content = Instance.new("ScrollingFrame")
+Content.Size = UDim2.new(1, -128, 1, -48)
+Content.Position = UDim2.new(0, 122, 0, 40)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 3
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.Parent = Main
+
+local Layout = Instance.new("UIListLayout")
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Layout.Padding = UDim.new(0, 5)
+Layout.Parent = Content
+
+local Spec = Instance.new("Frame")
+Spec.Size = UDim2.new(0, 140, 0, 30)
+Spec.Position = UDim2.new(1, -155, 0, 10)
+Spec.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+Spec.BorderSizePixel = 0
+Spec.Parent = SG
+Instance.new("UICorner", Spec).CornerRadius = UDim.new(0, 7)
+
+local SpecLabel = Instance.new("TextLabel")
+SpecLabel.Size = UDim2.new(1, -8, 1, 0)
+SpecLabel.Position = UDim2.new(0, 8, 0, 0)
+SpecLabel.BackgroundTransparency = 1
+SpecLabel.Text = "Spectators: 0"
+SpecLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+SpecLabel.TextSize = 12
+SpecLabel.Font = Enum.Font.GothamBold
+SpecLabel.TextXAlignment = Enum.TextXAlignment.Left
+SpecLabel.Parent = Spec
+
+-- ========== UI HELPERS ==========
+local function Section(txt)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, -4, 0, 18)
+	f.BackgroundTransparency = 1
+	f.Parent = Content
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, 0, 1, 0)
+	t.BackgroundTransparency = 1
+	t.Text = txt
+	t.TextColor3 = Color3.fromRGB(120, 120, 140)
+	t.TextSize = 11
+	t.Font = Enum.Font.GothamBold
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Parent = f
+end
+
+local function Toggle(name, def, cb)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, -4, 0, 30)
+	f.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+	f.BorderSizePixel = 0
+	f.Parent = Content
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(0.7, 0, 1, 0)
+	l.Position = UDim2.new(0, 10, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = name
+	l.TextColor3 = Color3.fromRGB(220, 220, 230)
+	l.TextSize = 12
+	l.Font = Enum.Font.Gotham
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.new(0, 36, 0, 18)
+	bg.Position = UDim2.new(1, -46, 0.5, -9)
+	bg.BackgroundColor3 = def and Color3.fromRGB(60, 150, 90) or Color3.fromRGB(50, 50, 60)
+	bg.BorderSizePixel = 0
+	bg.Parent = f
+	Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
+	local kn = Instance.new("Frame")
+	kn.Size = UDim2.new(0, 12, 0, 12)
+	kn.Position = def and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
+	kn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	kn.BorderSizePixel = 0
+	kn.Parent = bg
+	Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
+	local st = def
+	bg.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			st = not st
+			bg.BackgroundColor3 = st and Color3.fromRGB(60, 150, 90) or Color3.fromRGB(50, 50, 60)
+			kn.Position = st and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
+			if cb then cb(st) end
+		end
+	end)
+end
+
+local function Slider(name, min, max, def, cb, flt)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, -4, 0, 46)
+	f.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+	f.BorderSizePixel = 0
+	f.Parent = Content
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -12, 0, 16)
+	l.Position = UDim2.new(0, 10, 0, 4)
+	l.BackgroundTransparency = 1
+	l.Text = name .. ": " .. (flt and string.format("%.2f", def) or tostring(def))
+	l.TextColor3 = Color3.fromRGB(200, 200, 210)
+	l.TextSize = 11
+	l.Font = Enum.Font.Gotham
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.new(1, -20, 0, 5)
+	bg.Position = UDim2.new(0, 10, 0, 28)
+	bg.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	bg.BorderSizePixel = 0
+	bg.Parent = f
+	Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
+	local fill = Instance.new("Frame")
+	local r = (def - min) / (max - min)
+	fill.Size = UDim2.new(r, 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(60, 150, 90)
+	fill.BorderSizePixel = 0
+	fill.Parent = bg
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+	local kn = Instance.new("Frame")
+	kn.Size = UDim2.new(0, 11, 0, 11)
+	kn.Position = UDim2.new(r, -5, 0.5, -5)
+	kn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	kn.BorderSizePixel = 0
+	kn.Parent = bg
+	Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
+	local sliding = false
+	local function upd(x)
+		local rr = math.clamp((x - bg.AbsolutePosition.X) / bg.AbsoluteSize.X, 0, 1)
+		fill.Size = UDim2.new(rr, 0, 1, 0)
+		kn.Position = UDim2.new(rr, -5, 0.5, -5)
+		local v = min + rr * (max - min)
+		if flt then v = math.floor(v * 100) / 100 else v = math.floor(v) end
+		l.Text = name .. ": " .. (flt and string.format("%.2f", v) or tostring(v))
+		if cb then cb(v) end
+	end
+	bg.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then sliding = true Main.Draggable = false upd(i.Position.X) end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if sliding and i.UserInputType == Enum.UserInputType.MouseMovement then upd(i.Position.X) end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then sliding = false Main.Draggable = true end
+	end)
+end
+
+local function Btn(name, cb)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -4, 0, 28)
+	b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+	b.Text = name
+	b.TextColor3 = Color3.fromRGB(230, 230, 240)
+	b.TextSize = 12
+	b.Font = Enum.Font.GothamBold
+	b.BorderSizePixel = 0
+	b.Parent = Content
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	b.MouseButton1Click:Connect(cb)
+end
+
+local function ColorPicker(name, def, cb)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, -4, 0, 30)
+	f.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+	f.BorderSizePixel = 0
+	f.Parent = Content
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(0.6, 0, 1, 0)
+	l.Position = UDim2.new(0, 10, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = name
+	l.TextColor3 = Color3.fromRGB(220, 220, 230)
+	l.TextSize = 12
+	l.Font = Enum.Font.Gotham
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = f
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 55, 0, 18)
+	btn.Position = UDim2.new(1, -65, 0.5, -9)
+	btn.BackgroundColor3 = def
+	btn.Text = ""
+	btn.BorderSizePixel = 0
+	btn.Parent = f
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+	btn.MouseButton1Click:Connect(function()
+		if SG:FindFirstChild("CP") then SG.CP:Destroy() end
+		local P = Instance.new("Frame")
+		P.Name = "CP"
+		P.Size = UDim2.new(0, 240, 0, 300)
+		P.Position = UDim2.new(0.5, -120, 0.5, -150)
+		P.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+		P.BorderSizePixel = 0
+		P.ZIndex = 50
+		P.Parent = SG
+		Instance.new("UICorner", P).CornerRadius = UDim.new(0, 10)
+		local T = Instance.new("TextLabel")
+		T.Size = UDim2.new(1, -16, 0, 22)
+		T.Position = UDim2.new(0, 10, 0, 6)
+		T.BackgroundTransparency = 1
+		T.Text = name
+		T.TextColor3 = Color3.fromRGB(240, 240, 245)
+		T.TextSize = 13
+		T.Font = Enum.Font.GothamBold
+		T.TextXAlignment = Enum.TextXAlignment.Left
+		T.ZIndex = 51
+		T.Parent = P
+		local SV = Instance.new("Frame")
+		SV.Size = UDim2.new(0, 180, 0, 130)
+		SV.Position = UDim2.new(0, 10, 0, 34)
+		SV.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+		SV.BorderSizePixel = 0
+		SV.ZIndex = 51
+		SV.Parent = P
+		Instance.new("UICorner", SV).CornerRadius = UDim.new(0, 6)
+		local W = Instance.new("Frame")
+		W.Size = UDim2.new(1, 0, 1, 0)
+		W.BackgroundColor3 = Color3.new(1,1,1)
+		W.BorderSizePixel = 0
+		W.ZIndex = 52
+		W.Parent = SV
+		Instance.new("UICorner", W).CornerRadius = UDim.new(0, 6)
+		local WG = Instance.new("UIGradient")
+		WG.Transparency = NumberSequence.new{NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(1,1)}
+		WG.Parent = W
+		local B = Instance.new("Frame")
+		B.Size = UDim2.new(1, 0, 1, 0)
+		B.BackgroundColor3 = Color3.new(0,0,0)
+		B.BorderSizePixel = 0
+		B.ZIndex = 53
+		B.Parent = SV
+		Instance.new("UICorner", B).CornerRadius = UDim.new(0, 6)
+		local BG = Instance.new("UIGradient")
+		BG.Rotation = 90
+		BG.Transparency = NumberSequence.new{NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(1,0)}
+		BG.Parent = B
+		local SK = Instance.new("Frame")
+		SK.Size = UDim2.new(0, 12, 0, 12)
+		SK.Position = UDim2.new(1, -6, 0, -6)
+		SK.BackgroundColor3 = Color3.fromRGB(255,255,255)
+		SK.BorderSizePixel = 0
+		SK.ZIndex = 54
+		SK.Parent = SV
+		Instance.new("UICorner", SK).CornerRadius = UDim.new(1, 0)
+		Instance.new("UIStroke", SK).Color = Color3.fromRGB(0,0,0)
+		local HB = Instance.new("Frame")
+		HB.Size = UDim2.new(0, 18, 0, 130)
+		HB.Position = UDim2.new(0, 200, 0, 34)
+		HB.BackgroundColor3 = Color3.fromRGB(255,255,255)
+		HB.BorderSizePixel = 0
+		HB.ZIndex = 51
+		HB.Parent = P
+		Instance.new("UICorner", HB).CornerRadius = UDim.new(0, 5)
+		local HG = Instance.new("UIGradient")
+		HG.Rotation = 90
+		HG.Color = ColorSequence.new{
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255,0,0)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,255,0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0,255,0)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0,255,255)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0,0,255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,0,255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255,0,0))
+		}
+		HG.Parent = HB
+		local HK = Instance.new("Frame")
+		HK.Size = UDim2.new(1, 4, 0, 6)
+		HK.Position = UDim2.new(0, -2, 0, 0)
+		HK.BackgroundColor3 = Color3.fromRGB(255,255,255)
+		HK.BorderSizePixel = 0
+		HK.ZIndex = 52
+		HK.Parent = HB
+		Instance.new("UICorner", HK).CornerRadius = UDim.new(0, 2)
+		local Prev = Instance.new("Frame")
+		Prev.Size = UDim2.new(0, 30, 0, 30)
+		Prev.Position = UDim2.new(0, 10, 0, 180)
+		Prev.BackgroundColor3 = def
+		Prev.BorderSizePixel = 0
+		Prev.ZIndex = 51
+		Prev.Parent = P
+		Instance.new("UICorner", Prev).CornerRadius = UDim.new(0, 6)
+		local Can = Instance.new("TextButton")
+		Can.Size = UDim2.new(0, 80, 0, 26)
+		Can.Position = UDim2.new(0, 10, 1, -36)
+		Can.BackgroundColor3 = Color3.fromRGB(50,50,60)
+		Can.Text = "Cancel"
+		Can.TextColor3 = Color3.fromRGB(220,220,230)
+		Can.TextSize = 12
+		Can.Font = Enum.Font.GothamBold
+		Can.BorderSizePixel = 0
+		Can.ZIndex = 51
+		Can.Parent = P
+		Instance.new("UICorner", Can).CornerRadius = UDim.new(0, 6)
+		local App = Instance.new("TextButton")
+		App.Size = UDim2.new(0, 80, 0, 26)
+		App.Position = UDim2.new(1, -90, 1, -36)
+		App.BackgroundColor3 = Color3.fromRGB(255,255,255)
+		App.Text = "Apply"
+		App.TextColor3 = Color3.fromRGB(20,20,25)
+		App.TextSize = 12
+		App.Font = Enum.Font.GothamBold
+		App.BorderSizePixel = 0
+		App.ZIndex = 51
+		App.Parent = P
+		Instance.new("UICorner", App).CornerRadius = UDim.new(0, 6)
+		local h, s, v = Color3.toHSV(def)
+		local cur = def
+		local function upd()
+			cur = Color3.fromHSV(h, s, v)
+			Prev.BackgroundColor3 = cur
+			SV.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+			SK.Position = UDim2.new(s, -6, 1-v, -6)
+			HK.Position = UDim2.new(0, -2, h, -3)
+		end
+		upd()
+		local dSV, dH = false, false
+		SV.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dSV = true end end)
+		UIS.InputChanged:Connect(function(i)
+			if dSV and i.UserInputType == Enum.UserInputType.MouseMovement then
+				local rp, sz = SV.AbsolutePosition, SV.AbsoluteSize
+				s = math.clamp((i.Position.X - rp.X)/sz.X, 0, 1)
+				v = 1 - math.clamp((i.Position.Y - rp.Y)/sz.Y, 0, 1)
+				upd()
+			end
+		end)
+		UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dSV = false end end)
+		HB.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dH = true end end)
+		UIS.InputChanged:Connect(function(i)
+			if dH and i.UserInputType == Enum.UserInputType.MouseMovement then
+				local rp, sz = HB.AbsolutePosition, HB.AbsoluteSize
+				h = math.clamp((i.Position.Y - rp.Y)/sz.Y, 0, 1)
+				upd()
+			end
+		end)
+		UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dH = false end end)
+		Can.MouseButton1Click:Connect(function() P:Destroy() end)
+		App.MouseButton1Click:Connect(function()
+			btn.BackgroundColor3 = cur
+			if cb then cb(cur) end
+			P:Destroy()
+		end)
+	end)
+end
+
+-- ========== TABS ==========
+local function Clear()
+	for _, c in ipairs(Content:GetChildren()) do
+		if not c:IsA("UIListLayout") then c:Destroy() end
+	end
+end
+
+local function BuildVisuals()
+	Clear()
+	Section("CHARACTER")
+	Toggle("Headless", S.Headless, function(v) S.Headless = v ApplyVis() end)
+	Toggle("Korblox", S.Korblox, function(v) S.Korblox = v ApplyVis() end)
+	Section("CHAMS")
+	Toggle("Killer Chams", S.KillerChams, function(v) S.KillerChams = v if not v then ClearK() end end)
+	ColorPicker("Killer Color", S.KillerCol, function(c) S.KillerCol = c end)
+	Toggle("Survivor Chams", S.SurvivorChams, function(v) S.SurvivorChams = v if not v then ClearS() end end)
+	ColorPicker("Survivor Color", S.SurvivorCol, function(c) S.SurvivorCol = c end)
+	Section("RED LIGHT")
+	Toggle("Custom Red Light", S.RedLight, function(v) S.RedLight = v end)
+	ColorPicker("Red Light Color", S.RedLightCol, function(c) S.RedLightCol = c end)
+	Section("MOVEMENT")
+	Toggle("Speed Hack", S.Speed, function(v)
+		S.Speed = v
+		if not v then
+			local c = LP.Character
+			if c and c:FindFirstChildOfClass("Humanoid") then c:FindFirstChildOfClass("Humanoid").WalkSpeed = 16 end
+		end
+	end)
+	Slider("Speed", 16, 500, S.SpeedVal, function(v) S.SpeedVal = v end)
+	Toggle("Fly", S.Fly, function(v) S.Fly = v if not v then StopFly() end end)
+	Slider("Fly Speed", 20, 200, S.FlySpeed, function(v) S.FlySpeed = v end)
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildCamera()
+	Clear()
+	Section("STRETCHED RES")
+	Toggle("Enable", S.Stretch, function(v) S.Stretch = v end)
+	Slider("Amount", 0.40, 1.00, S.StretchVal, function(v) S.StretchVal = v end, true)
+	Btn("Normal 16:9", function() S.StretchVal = 1 S.Stretch = true Notif("16:9") end)
+	Btn("4:3 Stretched", function() S.StretchVal = 0.75 S.Stretch = true Notif("4:3") end)
+	Btn("16:10", function() S.StretchVal = 0.9 S.Stretch = true Notif("16:10") end)
+	Section("DBD MOVEMENT")
+	Toggle("DBD Camera Lag", S.DBDMovement, function(v) S.DBDMovement = v end)
+	Slider("Lag Intensity", 0.10, 0.80, S.DBDIntensity, function(v) S.DBDIntensity = v end, true)
+	Section("CURSOR")
+	Toggle("Show Cursor (Y)", S.Cursor, function(v)
+		S.Cursor = v
+		UIS.MouseIconEnabled = v
+		if v then
+			UIS.MouseBehavior = Enum.MouseBehavior.Default
+		else
+			UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+		end
+	end)
+	Section("FOV")
+	Toggle("FOV Stretch", S.FOVStretch, function(v) S.FOVStretch = v if not v then Cam.FieldOfView = 70 end end)
+	Slider("FOV", 60, 120, S.FOV, function(v) S.FOV = v end)
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildPerf()
+	Clear()
+	Section("PERFORMANCE")
+	Toggle("Disable Particles", S.Particles, function(v) S.Particles = v ApplyPerf() end)
+	Toggle("Lower Graphics", S.Graphics, function(v) S.Graphics = v ApplyPerf() end)
+	Toggle("Disable Shadows", S.Shadows, function(v) S.Shadows = v ApplyPerf() end)
+	Toggle("FPS Unlocker", S.FPSUnlock, function(v) S.FPSUnlock = v ApplyPerf() end)
+	Slider("FPS Cap (0=Unlim)", 0, 360, S.FPSCap, function(v) S.FPSCap = v ApplyPerf() end)
+	Section("POTATO MODE (Extra Boost)")
+	Toggle("Potato Mode", S.PotatoMode, function(v) S.PotatoMode = v ApplyPerf() end)
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildSkill()
+	Clear()
+	Section("AUTO SKILL")
+	Toggle("Enable", S.AutoSkill, function(v) S.AutoSkill = v end)
+	Toggle("Perfect Mode", S.Perfect, function(v) S.Perfect = v Notif(v and "Perfect" or "Normal") end)
+	Section("OTHER")
+	Toggle("Spectator", S.Spectator, function(v) S.Spectator = v Spec.Visible = v end)
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildConfig()
+	Clear()
+	Section("CONFIG NAME")
+	ConfigNameBox = Instance.new("TextBox")
+	ConfigNameBox.Size = UDim2.new(1, -4, 0, 28)
+	ConfigNameBox.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+	ConfigNameBox.BorderSizePixel = 0
+	ConfigNameBox.Text = "default"
+	ConfigNameBox.PlaceholderText = "Config name..."
+	ConfigNameBox.TextColor3 = Color3.fromRGB(230, 230, 240)
+	ConfigNameBox.TextSize = 12
+	ConfigNameBox.Font = Enum.Font.Gotham
+	ConfigNameBox.ClearTextOnFocus = false
+	ConfigNameBox.Parent = Content
+	Instance.new("UICorner", ConfigNameBox).CornerRadius = UDim.new(0, 6)
+	Btn("Save Config", function() Save(ConfigNameBox.Text) RefreshList() end)
+	Btn("Load Config", function() Load(ConfigNameBox.Text) end)
+	Btn("Delete Config", function() Del(ConfigNameBox.Text) RefreshList() end)
+	Section("SAVED CONFIGS")
+	local listFrame = Instance.new("ScrollingFrame")
+	listFrame.Name = "ConfigList"
+	listFrame.Size = UDim2.new(1, -4, 0, 120)
+	listFrame.BackgroundColor3 = Color3.fromRGB(28, 28, 35)
+	listFrame.BorderSizePixel = 0
+	listFrame.ScrollBarThickness = 3
+	listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	listFrame.Parent = Content
+	Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 6)
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 3)
+	listLayout.Parent = listFrame
+	function RefreshList()
+		for _, c in ipairs(listFrame:GetChildren()) do
+			if c:IsA("TextButton") then c:Destroy() end
+		end
+		local ok, files = pcall(function() return listfiles(ConfigFolder) end)
+		if ok and files then
+			local y = 0
+			for _, f in ipairs(files) do
+				local n = f:match("([^/\\]+)%.json$")
+				if n then
+					local b = Instance.new("TextButton")
+					b.Size = UDim2.new(1, -6, 0, 24)
+					b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+					b.Text = "  " .. n
+					b.TextColor3 = Color3.fromRGB(220, 220, 230)
+					b.TextSize = 11
+					b.Font = Enum.Font.Gotham
+					b.TextXAlignment = Enum.TextXAlignment.Left
+					b.BorderSizePixel = 0
+					b.Parent = listFrame
+					Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+					b.MouseButton1Click:Connect(function() ConfigNameBox.Text = n end)
+					y = y + 27
+				end
+			end
+			listFrame.CanvasSize = UDim2.new(0, 0, 0, y)
+		end
+	end
+	RefreshList()
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function Tab(txt, y, name)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -10, 0, 28)
+	b.Position = UDim2.new(0, 5, 0, y)
+	b.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
+	b.Text = "  " .. txt
+	b.TextColor3 = Color3.fromRGB(200, 200, 210)
+	b.TextSize = 11
+	b.Font = Enum.Font.GothamBold
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.BorderSizePixel = 0
+	b.Parent = Side
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	b.MouseButton1Click:Connect(function()
+		if name == "V" then BuildVisuals()
+		elseif name == "C" then BuildCamera()
+		elseif name == "P" then BuildPerf()
+		elseif name == "S" then BuildSkill()
+		elseif name == "G" then BuildConfig() end
+		for _, c in ipairs(Side:GetChildren()) do
+			if c:IsA("TextButton") then c.BackgroundColor3 = Color3.fromRGB(38, 38, 48) end
+		end
+		b.BackgroundColor3 = Color3.fromRGB(50, 120, 80)
+	end)
+	return b
+end
+
+Tab("Visuals", 8, "V").BackgroundColor3 = Color3.fromRGB(50, 120, 80)
+Tab("Camera", 42, "C")
+Tab("Performance", 76, "P")
+Tab("Skill", 110, "S")
+Tab("Config", 144, "G")
+
+-- ========== FUNCS ==========
+function Notif(t)
+	local n = Instance.new("Frame")
+	n.Size = UDim2.new(0, 180, 0, 32)
+	n.Position = UDim2.new(1, -195, 0, 48)
+	n.BackgroundColor3 = Color3.fromRGB(30, 80, 40)
+	n.BorderSizePixel = 0
+	n.Parent = SG
+	Instance.new("UICorner", n).CornerRadius = UDim.new(0, 6)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -10, 1, 0)
+	l.Position = UDim2.new(0, 8, 0, 0)
+	l.BackgroundTransparency = 1
+	l.Text = t
+	l.TextColor3 = Color3.fromRGB(255, 255, 255)
+	l.TextSize = 12
+	l.Font = Enum.Font.GothamBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = n
+	task.delay(1.4, function()
+		TweenService:Create(n, TweenInfo.new(0.25), {BackgroundTransparency = 1}):Play()
+		TweenService:Create(l, TweenInfo.new(0.25), {TextTransparency = 1}):Play()
+		task.wait(0.3)
+		n:Destroy()
+	end)
+end
+
+function ApplyPerf()
+	-- Fitur lama
+	for _, o in pairs(workspace:GetDescendants()) do
+		if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("Beam") then
+			o.Enabled = not S.Particles
+		end
+	end
+	settings().Rendering.QualityLevel = S.Graphics and Enum.QualityLevel.Level01 or Enum.QualityLevel.Automatic
+	Lighting.GlobalShadows = not S.Shadows
+	pcall(function() setfpscap(S.FPSUnlock and (S.FPSCap == 0 and 999 or S.FPSCap) or 60) end)
+
+	-- Potato Mode (lebih agresif)
+	if S.PotatoMode then
+		pcall(function()
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			Lighting.GlobalShadows = false
+			Lighting.FogEnd = 9e9
+			Lighting.Brightness = 2
+			for _, v in pairs(workspace:GetDescendants()) do
+				if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") or v:IsA("Beam") or v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
+					v.Enabled = false
+				end
+				if v:IsA("MeshPart") or v:IsA("Part") then
+					v.Material = Enum.Material.SmoothPlastic
+					v.Reflectance = 0
+				end
+			end
+			pcall(function() setfpscap(999) end)
+		end)
+	end
+end
+
+function ApplyVis()
+	local c = LP.Character
+	if not c then return end
+	if S.Headless then
+		local h = c:FindFirstChild("Head")
+		if h then
+			h.Transparency = 1
+			local face = h:FindFirstChild("face") or h:FindFirstChildOfClass("Decal")
+			if face then face.Transparency = 1 end
+			pcall(function()
+				local old = h:FindFirstChildOfClass("SpecialMesh")
+				if old then old:Destroy() end
+				local mesh = Instance.new("SpecialMesh")
+				mesh.MeshType = Enum.MeshType.FileMesh
+				mesh.MeshId = "rbxassetid://134079402"
+				mesh.Scale = Vector3.new(0.001, 0.001, 0.001)
+				mesh.Parent = h
+			end)
+		end
+	end
+	if S.Korblox then
+		local upper = c:FindFirstChild("RightUpperLeg")
+		local lower = c:FindFirstChild("RightLowerLeg")
+		local foot = c:FindFirstChild("RightFoot")
+		if upper then
+			pcall(function()
+				local mesh = upper:FindFirstChildOfClass("SpecialMesh") or Instance.new("SpecialMesh", upper)
+				mesh.MeshType = Enum.MeshType.FileMesh
+				mesh.MeshId = "rbxassetid://9598310133"
+				mesh.TextureId = "rbxassetid://902843398"
+				mesh.Scale = Vector3.new(1, 1, 1)
+			end)
+		end
+		if lower then lower.Transparency = 1 end
+		if foot then foot.Transparency = 1 end
+		local rleg = c:FindFirstChild("Right Leg")
+		if rleg then
+			pcall(function()
+				local mesh = rleg:FindFirstChildOfClass("SpecialMesh") or Instance.new("SpecialMesh", rleg)
+				mesh.MeshType = Enum.MeshType.FileMesh
+				mesh.MeshId = "rbxassetid://101851696"
+				mesh.TextureId = "rbxassetid://101851254"
+				mesh.Scale = Vector3.new(1, 1, 1)
+			end)
+		end
+	end
+end
+
+function ClearK() for _, h in pairs(ActiveK) do if h and h.Parent then h:Destroy() end end table.clear(ActiveK) end
+function ClearS() for _, h in pairs(ActiveS) do if h and h.Parent then h:Destroy() end end table.clear(ActiveS) end
+
+function AddK(c)
+	if not c or ActiveK[c] then return end
+	local h = Instance.new("Highlight")
+	h.Adornee = c
+	h.FillColor = S.KillerCol
+	h.OutlineColor = S.KillerCol
+	h.FillTransparency = 0.55
+	h.OutlineTransparency = 0
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	h.Parent = c
+	ActiveK[c] = h
+end
+
+function AddS(c)
+	if not c or ActiveS[c] then return end
+	local h = Instance.new("Highlight")
+	h.Adornee = c
+	h.FillColor = S.SurvivorCol
+	h.OutlineColor = S.SurvivorCol
+	h.FillTransparency = 0.6
+	h.OutlineTransparency = 0
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	h.Parent = c
+	ActiveS[c] = h
+end
+
+LP.CharacterAdded:Connect(function()
+	task.wait(0.6)
+	ApplyVis()
+end)
+if LP.Character then task.spawn(function() task.wait(0.5) ApplyVis() end) end
+
+function StartFly()
+	local c = LP.Character
+	if not c then return end
+	local hrp = c:FindFirstChild("HumanoidRootPart")
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+	flying = true
+	hum.PlatformStand = true
+	flyBV = Instance.new("BodyVelocity")
+	flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+	flyBV.Velocity = Vector3.zero
+	flyBV.Parent = hrp
+	flyBG = Instance.new("BodyGyro")
+	flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+	flyBG.P = 9e4
+	flyBG.Parent = hrp
+end
+
+function StopFly()
+	flying = false
+	if flyBV then flyBV:Destroy() flyBV = nil end
+	if flyBG then flyBG:Destroy() flyBG = nil end
+	local c = LP.Character
+	if c then
+		local h = c:FindFirstChildOfClass("Humanoid")
+		if h then h.PlatformStand = false end
+	end
+end
+
+function Save(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok = pcall(function()
+		if not isfolder(ConfigFolder) then makefolder(ConfigFolder) end
+		writefile(ConfigFolder.."/"..n..".json", HttpService:JSONEncode(S))
+	end)
+	Notif(ok and ("Saved "..n) or "Gagal")
+end
+
+function Load(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok, d = pcall(function() return HttpService:JSONDecode(readfile(ConfigFolder.."/"..n..".json")) end)
+	if ok and d then
+		for k, v in pairs(d) do S[k] = v end
+		ApplyVis()
+		ApplyPerf()
+		Spec.Visible = S.Spectator
+		Notif("Loaded!")
+	else Notif("Tidak ada") end
+end
+
+function Del(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok = pcall(function() delfile(ConfigFolder.."/"..n..".json") end)
+	Notif(ok and ("Deleted "..n) or "Gagal")
+end
+
+-- ========== MAIN LOOP ==========
+RS.RenderStepped:Connect(function(dt)
+	-- Stretched Res
+	if S.Stretch then
+		local cf = Cam.CFrame
+		Cam.CFrame = cf * CFrame.new(0, 0, 0, 1, 0, 0, 0, S.StretchVal, 0, 0, 0, 1)
+	end
+
+	if S.FOVStretch then
+		Cam.FieldOfView = S.FOV
+	else
+		Cam.FieldOfView = 70
+	end
+
+	-- DBD Movement (camera lag)
+	if S.DBDMovement then
+		local char = LP.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			local target = Cam.CFrame
+			if lastCamCF then
+				local alpha = math.clamp(1 - S.DBDIntensity, 0.15, 0.9)
+				Cam.CFrame = lastCamCF:Lerp(target, alpha)
+			end
+			lastCamCF = Cam.CFrame
+		else
+			lastCamCF = nil
+		end
+	else
+		lastCamCF = nil
+	end
+
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if S.Speed and hum then
+		hum.WalkSpeed = S.SpeedVal
+	end
+
+	if S.Fly then
+		if not flying then StartFly() end
+		if char and flyBV and flyBG then
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local cf = Cam.CFrame
+				local m = Vector3.zero
+				if UIS:IsKeyDown(Enum.KeyCode.W) then m = m + cf.LookVector end
+				if UIS:IsKeyDown(Enum.KeyCode.S) then m = m - cf.LookVector end
+				if UIS:IsKeyDown(Enum.KeyCode.A) then m = m - cf.RightVector end
+				if UIS:IsKeyDown(Enum.KeyCode.D) then m = m + cf.RightVector end
+				if UIS:IsKeyDown(Enum.KeyCode.Space) then m = m + Vector3.new(0,1,0) end
+				if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then m = m - Vector3.new(0,1,0) end
+				flyBV.Velocity = m.Magnitude > 0 and m.Unit * S.FlySpeed or Vector3.zero
+				flyBG.CFrame = cf
+			end
+		end
+	else
+		if flying then StopFly() end
+	end
+
+	-- Chams
+	if S.KillerChams or S.SurvivorChams then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP and p.Character then
+				local h = p.Character:FindFirstChildOfClass("Humanoid")
+				if h and h.Health > 0 then
+					local n = p.Name:lower()
+					local d = (p.DisplayName or ""):lower()
+					local ik = n:find("killer") or d:find("killer") or (p.Team and tostring(p.Team):lower():find("killer"))
+					if S.KillerChams and ik then
+						if not ActiveK[p.Character] then AddK(p.Character)
+						else ActiveK[p.Character].FillColor = S.KillerCol ActiveK[p.Character].OutlineColor = S.KillerCol end
+					elseif S.SurvivorChams and not ik then
+						if not ActiveS[p.Character] then AddS(p.Character)
+						else ActiveS[p.Character].FillColor = S.SurvivorCol ActiveS[p.Character].OutlineColor = S.SurvivorCol end
+					end
+				end
+			end
+		end
+	end
+
+	-- Red Light (simple approach - ubah PointLight / SpotLight di sekitar killer)
+	if S.RedLight then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP and p.Character then
+				local n = p.Name:lower()
+				local d = (p.DisplayName or ""):lower()
+				local isKiller = n:find("killer") or d:find("killer") or (p.Team and tostring(p.Team):lower():find("killer"))
+				if isKiller then
+					for _, obj in ipairs(p.Character:GetDescendants()) do
+						if obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+							obj.Color = S.RedLightCol
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Auto Skill Check
+	if S.AutoSkill and not isSkill and tick() - lastSkill > 0.25 then
+		local pg = LP:FindFirstChild("PlayerGui")
+		if pg then
+			local pr = pg:FindFirstChild("SkillCheckPromptGui")
+			if pr then
+				local ch = pr:FindFirstChild("Check")
+				if ch and ch.Visible then
+					local ln = ch:FindFirstChild("Line")
+					local gl = ch:FindFirstChild("Goal")
+					if ln and gl then
+						local lr = ln.Rotation % 360
+						local gr = gl.Rotation % 360
+						local startOffset = S.Perfect and 104 or 116
+						local endOffset   = S.Perfect and 114 or 130
+						local startAngle = (gr + startOffset) % 360
+						local endAngle   = (gr + endOffset) % 360
+						local hit = false
+						if startAngle > endAngle then
+							hit = (lr >= startAngle) or (lr <= endAngle)
+						else
+							hit = (lr >= startAngle) and (lr <= endAngle)
+						end
+						if hit then
+							isSkill = true
+							lastSkill = tick()
+							pcall(function()
+								VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+								task.wait(0.012)
+								VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+							end)
+							task.delay(0.18, function() isSkill = false end)
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- ========== SPECTATOR ==========
+task.spawn(function()
+	while true do
+		if S.Spectator then
+			local cnt = 0
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= LP then
+					local isSpec = false
+					if p.Team and p.Team.Name == "Spectator" then
+						isSpec = true
+					end
+					local char = p.Character
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					if (not char or not hum or hum.Health <= 0) and LP.Character and LP.Character:FindFirstChildOfClass("Humanoid") then
+						isSpec = true
+					end
+					if p:GetAttribute("Spectating") == true or p:GetAttribute("IsSpectating") == true then
+						isSpec = true
+					end
+					if isSpec then
+						cnt = cnt + 1
+					end
+				end
+			end
+			SpecLabel.Text = "Spectators: " .. cnt
+			SpecLabel.Visible = true
+		else
+			SpecLabel.Visible = false
+		end
+		task.wait(0.8)
+	end
+end)
+
+-- ========== INPUT ==========
+UIS.InputBegan:Connect(function(i, p)
+	if p then return end
+	if i.KeyCode == Enum.KeyCode.RightShift then
+		S.Panel = not S.Panel
+		Main.Visible = S.Panel
+	end
+	if i.KeyCode == Enum.KeyCode.Y then
+		S.Cursor = not S.Cursor
+		UIS.MouseIconEnabled = S.Cursor
+		if S.Cursor then
+			UIS.MouseBehavior = Enum.MouseBehavior.Default
+		else
+			UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+		end
+		Notif(S.Cursor and "Cursor ON" or "Cursor OFF")
+	end
+	if i.KeyCode == Enum.KeyCode.N then
+		S.Perfect = not S.Perfect
+		Notif(S.Perfect and "Perfect" or "Normal")
+	end
+	if i.KeyCode == Enum.KeyCode.L then
+		S.Speed = not S.Speed
+		Notif(S.Speed and "Speed ON" or "Speed OFF")
+	end
+end)
+
+UIS.MouseIconEnabled = S.Cursor
+UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
+Cam.FieldOfView = 70
+BuildVisuals()
