@@ -869,6 +869,7 @@ RS.RenderStepped:Connect(function(dt)
 		lastCamCF = nil
 	end
 
+    -- SPEEDHACK --
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if S.Speed and hum then
