@@ -1,9 +1,9 @@
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 local VIM = game:GetService("VirtualInputManager")
+local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
@@ -18,30 +18,34 @@ local S = {
 	SurvivorChams = false,
 	Stretched = false,
 	FOVStretch = false,
-	FPSBoost = false,
-	AutoSkill = false,
-	AutoSkillPerfect = true,
 	Speed = false,
 	Fly = false,
-	Spectator = true,
+	AutoSkill = false,
+	Perfect = true,
 	AutoParry = false,
 	Circle = false,
+	Spectator = true,
+	FPSBoost = false,
+	Cursor = true,
+	Panel = true,
 
-	StretchVal = 0.65,
+	StretchVal = 0.7,
 	FOVVal = 90,
 	SpeedVal = 16,
 	FlySpeed = 50,
-	ParrySens = 5,      -- 1-10
-	CircleSize = 5,    -- 1-10
+	ParrySens = 5,
+	CircleSize = 5,
+
+	KillerCol = Color3.fromRGB(255, 50, 50),
+	SurvivorCol = Color3.fromRGB(50, 180, 255),
 }
 
-local Original = {
-	GlobalShadows = Lighting.GlobalShadows,
-	FogEnd = Lighting.FogEnd,
-	Technology = Lighting.Technology,
-}
+local flying, flyBV, flyBG = false, nil, nil
+local lastParry = 0
+local ActiveK, ActiveS = {}, {}
+local CirclePart = nil
 
--- Cleanup old GUI
+-- Cleanup
 pcall(function()
 	if PlayerGui:FindFirstChild("BZXHub") then
 		PlayerGui.BZXHub:Destroy()
@@ -53,117 +57,105 @@ local Gui = Instance.new("ScreenGui")
 Gui.Name = "BZXHub"
 Gui.ResetOnSpawn = false
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+Gui.IgnoreGuiInset = true
 Gui.Parent = PlayerGui
 
--- Main Frame
 local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.Size = UDim2.new(0, 520, 0, 420)
-Main.Position = UDim2.new(0.5, -260, 0.5, -210)
-Main.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+Main.Size = UDim2.new(0, 540, 0, 460)
+Main.Position = UDim2.new(0.5, -270, 0.5, -230)
+Main.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
 Main.BorderSizePixel = 0
 Main.Parent = Gui
-
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 12)
-MainCorner.Parent = Main
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
 
 -- Top Bar
-local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 38)
-TopBar.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
-TopBar.BorderSizePixel = 0
-TopBar.Parent = Main
-
-local TopCorner = Instance.new("UICorner")
-TopCorner.CornerRadius = UDim.new(0, 12)
-TopCorner.Parent = TopBar
+local Top = Instance.new("Frame")
+Top.Size = UDim2.new(1, 0, 0, 40)
+Top.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+Top.BorderSizePixel = 0
+Top.Parent = Main
+Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 180, 1, 0)
-Title.Position = UDim2.new(0, 12, 0, 0)
+Title.Size = UDim2.new(0, 160, 1, 0)
+Title.Position = UDim2.new(0, 14, 0, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "BZX HUB"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 16
+Title.TextSize = 17
 Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = TopBar
+Title.Parent = Top
 
-local DiscordLabel = Instance.new("TextLabel")
-DiscordLabel.Size = UDim2.new(0, 200, 1, 0)
-DiscordLabel.Position = UDim2.new(0, 140, 0, 0)
-DiscordLabel.BackgroundTransparency = 1
-DiscordLabel.Text = "discord.gg/krmSxCZc6d"
-DiscordLabel.TextColor3 = Color3.fromRGB(140, 140, 160)
-DiscordLabel.Font = Enum.Font.Gotham
-DiscordLabel.TextSize = 12
-DiscordLabel.TextXAlignment = Enum.TextXAlignment.Left
-DiscordLabel.Parent = TopBar
+local Discord = Instance.new("TextLabel")
+Discord.Size = UDim2.new(0, 200, 1, 0)
+Discord.Position = UDim2.new(0, 150, 0, 0)
+Discord.BackgroundTransparency = 1
+Discord.Text = "discord.gg/krmSxCZc6d"
+Discord.TextColor3 = Color3.fromRGB(140, 140, 165)
+Discord.Font = Enum.Font.Gotham
+Discord.TextSize = 12
+Discord.TextXAlignment = Enum.TextXAlignment.Left
+Discord.Parent = Top
 
-local GameName = Instance.new("TextLabel")
-GameName.Size = UDim2.new(0, 160, 1, 0)
-GameName.Position = UDim2.new(1, -170, 0, 0)
-GameName.BackgroundTransparency = 1
-GameName.Text = "Violence District"
-GameName.TextColor3 = Color3.fromRGB(180, 180, 200)
-GameName.Font = Enum.Font.Gotham
-GameName.TextSize = 12
-GameName.TextXAlignment = Enum.TextXAlignment.Right
-GameName.Parent = TopBar
+local GameLabel = Instance.new("TextLabel")
+GameLabel.Size = UDim2.new(0, 160, 1, 0)
+GameLabel.Position = UDim2.new(1, -170, 0, 0)
+GameLabel.BackgroundTransparency = 1
+GameLabel.Text = "Violence District"
+GameLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+GameLabel.Font = Enum.Font.Gotham
+GameLabel.TextSize = 12
+GameLabel.TextXAlignment = Enum.TextXAlignment.Right
+GameLabel.Parent = Top
 
 -- Sidebar
-local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 140, 1, -38)
-Sidebar.Position = UDim2.new(0, 0, 0, 38)
-Sidebar.BackgroundColor3 = Color3.fromRGB(26, 26, 34)
-Sidebar.BorderSizePixel = 0
-Sidebar.Parent = Main
+local Side = Instance.new("Frame")
+Side.Size = UDim2.new(0, 130, 1, -40)
+Side.Position = UDim2.new(0, 0, 0, 40)
+Side.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+Side.BorderSizePixel = 0
+Side.Parent = Main
 
 local Content = Instance.new("ScrollingFrame")
-Content.Name = "Content"
-Content.Size = UDim2.new(1, -150, 1, -48)
-Content.Position = UDim2.new(0, 145, 0, 42)
+Content.Size = UDim2.new(1, -140, 1, -50)
+Content.Position = UDim2.new(0, 135, 0, 45)
 Content.BackgroundTransparency = 1
 Content.BorderSizePixel = 0
-Content.ScrollBarThickness = 4
-Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.ScrollBarThickness = 3
 Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
 Content.Parent = Main
 
-local ContentLayout = Instance.new("UIListLayout")
-ContentLayout.Padding = UDim.new(0, 6)
-ContentLayout.Parent = Content
+local List = Instance.new("UIListLayout")
+List.Padding = UDim.new(0, 5)
+List.Parent = Content
 
--- Helper functions for UI
-local function CreateSection(title)
-	local sec = Instance.new("TextLabel")
-	sec.Size = UDim2.new(1, -10, 0, 22)
-	sec.BackgroundTransparency = 1
-	sec.Text = title
-	sec.TextColor3 = Color3.fromRGB(160, 160, 180)
-	sec.Font = Enum.Font.GothamBold
-	sec.TextSize = 13
-	sec.TextXAlignment = Enum.TextXAlignment.Left
-	sec.Parent = Content
-	return sec
+-- UI Helpers
+local function Section(text)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -8, 0, 20)
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextColor3 = Color3.fromRGB(150, 150, 170)
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = 12
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = Content
 end
 
-local function CreateToggle(name, default, callback)
+local function Toggle(name, default, cb)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -10, 0, 32)
+	btn.Size = UDim2.new(1, -8, 0, 30)
 	btn.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.Parent = Content
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = btn
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -50, 1, 0)
-	label.Position = UDim2.new(0, 12, 0, 0)
+	label.Position = UDim2.new(0, 10, 0, 0)
 	label.BackgroundTransparency = 1
 	label.Text = name
 	label.TextColor3 = Color3.fromRGB(230, 230, 240)
@@ -172,149 +164,192 @@ local function CreateToggle(name, default, callback)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Parent = btn
 
-	local switch = Instance.new("Frame")
-	switch.Size = UDim2.new(0, 36, 0, 18)
-	switch.Position = UDim2.new(1, -46, 0.5, -9)
-	switch.BackgroundColor3 = default and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(60, 60, 75)
-	switch.Parent = btn
-
-	local switchCorner = Instance.new("UICorner")
-	switchCorner.CornerRadius = UDim.new(1, 0)
-	switchCorner.Parent = switch
+	local sw = Instance.new("Frame")
+	sw.Size = UDim2.new(0, 34, 0, 16)
+	sw.Position = UDim2.new(1, -42, 0.5, -8)
+	sw.BackgroundColor3 = default and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(55, 55, 70)
+	sw.Parent = btn
+	Instance.new("UICorner", sw).CornerRadius = UDim.new(1, 0)
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 14, 0, 14)
-	knob.Position = default and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+	knob.Size = UDim2.new(0, 12, 0, 12)
+	knob.Position = default and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	knob.Parent = switch
-
-	local knobCorner = Instance.new("UICorner")
-	knobCorner.CornerRadius = UDim.new(1, 0)
-	knobCorner.Parent = knob
+	knob.Parent = sw
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 	local state = default
 	btn.MouseButton1Click:Connect(function()
 		state = not state
-		switch.BackgroundColor3 = state and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(60, 60, 75)
-		knob.Position = state and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
-		callback(state)
+		sw.BackgroundColor3 = state and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(55, 55, 70)
+		knob.Position = state and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+		cb(state)
 	end)
-
-	return btn
 end
 
-local function CreateSlider(name, min, max, default, callback)
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(1, -10, 0, 48)
-	frame.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
-	frame.Parent = Content
+local function Slider(name, min, max, default, cb)
+	local f = Instance.new("Frame")
+	f.Size = UDim2.new(1, -8, 0, 46)
+	f.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+	f.Parent = Content
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = frame
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -20, 0, 20)
-	label.Position = UDim2.new(0, 10, 0, 4)
-	label.BackgroundTransparency = 1
-	label.Text = name .. ": " .. default
-	label.TextColor3 = Color3.fromRGB(220, 220, 230)
-	label.Font = Enum.Font.Gotham
-	label.TextSize = 12
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = frame
+	local lab = Instance.new("TextLabel")
+	lab.Size = UDim2.new(1, -16, 0, 18)
+	lab.Position = UDim2.new(0, 8, 0, 3)
+	lab.BackgroundTransparency = 1
+	lab.Text = name .. ": " .. default
+	lab.TextColor3 = Color3.fromRGB(220, 220, 235)
+	lab.Font = Enum.Font.Gotham
+	lab.TextSize = 12
+	lab.TextXAlignment = Enum.TextXAlignment.Left
+	lab.Parent = f
 
 	local bar = Instance.new("Frame")
-	bar.Size = UDim2.new(1, -20, 0, 6)
-	bar.Position = UDim2.new(0, 10, 0, 30)
+	bar.Size = UDim2.new(1, -16, 0, 5)
+	bar.Position = UDim2.new(0, 8, 0, 28)
 	bar.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
-	bar.Parent = frame
-
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(1, 0)
-	barCorner.Parent = bar
+	bar.Parent = f
+	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
 	local fill = Instance.new("Frame")
-	fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+	fill.Size = UDim2.new((default-min)/(max-min), 0, 1, 0)
 	fill.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
 	fill.Parent = bar
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(1, 0)
-	fillCorner.Parent = fill
-
-	local dragging = false
-	bar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = true
-		end
+	local hold = false
+	bar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then hold = true end
 	end)
-
-	UIS.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = false
-		end
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then hold = false end
 	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-			local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-			local val = math.floor(min + (max - min) * rel + 0.5)
-			fill.Size = UDim2.new(rel, 0, 1, 0)
-			label.Text = name .. ": " .. val
-			callback(val)
+	UIS.InputChanged:Connect(function(i)
+		if hold and i.UserInputType == Enum.UserInputType.MouseMovement then
+			local p = math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+			local v = math.floor(min + (max-min)*p + 0.5)
+			fill.Size = UDim2.new(p, 0, 1, 0)
+			lab.Text = name .. ": " .. v
+			cb(v)
 		end
 	end)
 end
 
--- ========== BUILD TABS ==========
--- Visual
-CreateSection("VISUALS")
-CreateToggle("Headless", false, function(v) S.Headless = v end)
-CreateToggle("Korblox", false, function(v) S.Korblox = v end)
-CreateToggle("Killer Chams", false, function(v) S.KillerChams = v end)
-CreateToggle("Survivor Chams", false, function(v) S.SurvivorChams = v end)
+-- Build UI
+Section("VISUALS")
+Toggle("Headless", false, function(v) S.Headless = v end)
+Toggle("Korblox", false, function(v) S.Korblox = v end)
+Toggle("Killer Chams", false, function(v) S.KillerChams = v end)
+Toggle("Survivor Chams", false, function(v) S.SurvivorChams = v end)
 
--- Camera
-CreateSection("CAMERA")
-CreateToggle("Stretched Res", false, function(v) S.Stretched = v end)
-CreateSlider("Stretch Value", 40, 100, 65, function(v) S.StretchVal = v / 100 end)
-CreateToggle("FOV Stretch", false, function(v) S.FOVStretch = v end)
-CreateSlider("FOV", 70, 120, 90, function(v) S.FOVVal = v end)
+Section("CAMERA")
+Toggle("Stretched Res", false, function(v) S.Stretched = v end)
+Slider("Stretch", 40, 100, 70, function(v) S.StretchVal = v/100 end)
+Toggle("FOV Stretch", false, function(v) S.FOVStretch = v end)
+Slider("FOV", 70, 120, 90, function(v) S.FOVVal = v end)
 
--- Movement
-CreateSection("MOVEMENT")
-CreateToggle("Speed Hack (L)", false, function(v) S.Speed = v end)
-CreateSlider("Speed", 16, 120, 16, function(v) S.SpeedVal = v end)
-CreateToggle("Fly", false, function(v) S.Fly = v end)
-CreateSlider("Fly Speed", 20, 100, 50, function(v) S.FlySpeed = v end)
+Section("MOVEMENT")
+Toggle("Speed Hack (L)", false, function(v) S.Speed = v end)
+Slider("Speed Value", 16, 120, 16, function(v) S.SpeedVal = v end)
+Toggle("Fly", false, function(v) S.Fly = v end)
+Slider("Fly Speed", 20, 100, 50, function(v) S.FlySpeed = v end)
 
--- Combat
-CreateSection("COMBAT")
-CreateToggle("Auto Skillcheck", false, function(v) S.AutoSkill = v end)
-CreateToggle("Perfect Mode (N)", true, function(v) S.AutoSkillPerfect = v end)
-CreateToggle("Auto Parry", false, function(v) S.AutoParry = v end)
-CreateSlider("Parry Sensitivity", 1, 10, 5, function(v) S.ParrySens = v end)
+Section("COMBAT")
+Toggle("Auto Skillcheck", false, function(v) S.AutoSkill = v end)
+Toggle("Perfect Mode (N)", true, function(v) S.Perfect = v end)
+Toggle("Auto Parry", false, function(v) S.AutoParry = v end)
+Slider("Parry Sensitivity", 1, 10, 5, function(v) S.ParrySens = v end)
 
--- Misc
-CreateSection("MISC")
-CreateToggle("FPS Boost", false, function(v) S.FPSBoost = v end)
-CreateToggle("Spectator Count", true, function(v) S.Spectator = v end)
-CreateToggle("Circle", false, function(v) S.Circle = v end)
-CreateSlider("Circle Size", 1, 10, 5, function(v) S.CircleSize = v end)
+Section("MISC")
+Toggle("Circle", false, function(v) S.Circle = v end)
+Slider("Circle Size", 1, 10, 5, function(v) S.CircleSize = v end)
+Toggle("Spectator Count", true, function(v) S.Spectator = v end)
+Toggle("FPS Boost", false, function(v) S.FPSBoost = v end)
 
--- ========== CIRCLE ==========
-local CirclePart = nil
+-- ========== FEATURES ==========
+local function ApplyHeadless(char)
+	if not S.Headless then return end
+	local head = char:FindFirstChild("Head")
+	if head then
+		local mesh = head:FindFirstChildOfClass("SpecialMesh")
+		if not mesh then mesh = Instance.new("SpecialMesh", head) end
+		mesh.MeshId = "rbxassetid://134079402"
+		mesh.Scale = Vector3.new(1.2, 1.2, 1.2)
+	end
+end
+
+local function ApplyKorblox(char)
+	if not S.Korblox then return end
+	for _, name in ipairs({"LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"}) do
+		local part = char:FindFirstChild(name)
+		if part then
+			for _, c in ipairs(part:GetChildren()) do
+				if c:IsA("Decal") or c:IsA("Texture") then c:Destroy() end
+			end
+			part.Transparency = 1
+		end
+	end
+end
+
+local function UpdateChams()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr == LP then continue end
+		local char = plr.Character
+		if not char then continue end
+
+		local isKiller = plr.Team and (tostring(plr.Team.Name):lower():find("killer") or tostring(plr.Team.Name):lower():find("murder"))
+		local hl = char:FindFirstChild("BZXChams")
+
+		if (isKiller and S.KillerChams) or (not isKiller and S.SurvivorChams) then
+			if not hl then
+				hl = Instance.new("Highlight")
+				hl.Name = "BZXChams"
+				hl.FillTransparency = 0.5
+				hl.OutlineTransparency = 0
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				hl.Parent = char
+			end
+			hl.FillColor = isKiller and S.KillerCol or S.SurvivorCol
+			hl.OutlineColor = hl.FillColor
+		else
+			if hl then hl:Destroy() end
+		end
+	end
+end
+
+local function StartFly()
+	local char = LP.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+	flying = true
+	hum.PlatformStand = true
+	flyBV = Instance.new("BodyVelocity")
+	flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+	flyBV.Velocity = Vector3.zero
+	flyBV.Parent = hrp
+	flyBG = Instance.new("BodyGyro")
+	flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+	flyBG.P = 3000
+	flyBG.Parent = hrp
+end
+
+local function StopFly()
+	flying = false
+	if flyBV then flyBV:Destroy() end
+	if flyBG then flyBG:Destroy() end
+	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end
+
 local function UpdateCircle()
 	if not S.Circle then
 		if CirclePart then CirclePart:Destroy() CirclePart = nil end
 		return
 	end
-
-	local char = LP.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-
 	if not CirclePart then
 		CirclePart = Instance.new("Part")
 		CirclePart.Name = "BZXCircle"
@@ -322,127 +357,150 @@ local function UpdateCircle()
 		CirclePart.CanCollide = false
 		CirclePart.Material = Enum.Material.Neon
 		CirclePart.Color = Color3.fromRGB(255, 255, 255)
-		CirclePart.Transparency = 0.7
+		CirclePart.Transparency = 0.65
 		CirclePart.Shape = Enum.PartType.Cylinder
 		CirclePart.Parent = workspace
 	end
-
-	local size = 4 + (S.CircleSize * 1.8)
-	CirclePart.Size = Vector3.new(0.15, size, size)
-	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.9, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	local sz = 3.5 + S.CircleSize * 1.6
+	CirclePart.Size = Vector3.new(0.12, sz, sz)
+	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.95, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
--- ========== AUTO PARRY (Improved) ==========
-local lastParry = 0
-local function TryAutoParry()
+-- Auto Parry
+local function TryParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.65 then return end
-
-	local myChar = LP.Character
-	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if tick() - lastParry < 0.7 then return end
+	local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
 		local char = plr.Character
 		if not char then continue end
-
-		local hum = char:FindFirstChildOfClass("Humanoid")
 		local hrp = char:FindFirstChild("HumanoidRootPart")
-		if not hum or not hrp or hum.Health <= 0 then continue end
-
-		-- Cek apakah ini killer (sederhana, bisa disesuaikan)
-		local isKiller = false
-		if plr.Team and (plr.Team.Name:lower():find("killer") or plr.Team.Name:lower():find("murder")) then
-			isKiller = true
-		end
-		-- Alternatif: cek attribute / tool
-		if char:FindFirstChild("Kill") or char:FindFirstChild("Weapon") then
-			isKiller = true
-		end
-
-		if not isKiller then continue end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum or hum.Health <= 0 then continue end
 
 		local dist = (hrp.Position - myHRP.Position).Magnitude
-		if dist > 18 then continue end
+		if dist > 16 then continue end
 
-		-- Cek arah pandang
 		local look = hrp.CFrame.LookVector
-		local toMe = (myHRP.Position - hrp.Position).Unit
-		local dot = look:Dot(toMe)
+		local dir = (myHRP.Position - hrp.Position).Unit
+		local dot = look:Dot(dir)
+		local need = 0.42 + (S.ParrySens * 0.045)
+		if dot < need then continue end
 
-		local sens = 0.35 + (S.ParrySens * 0.055) -- semakin tinggi semakin ketat
-		if dot < sens then continue end
+		if hrp.AssemblyLinearVelocity.Magnitude < 7 then continue end
 
-		-- Cek apakah sedang swing (deteksi kasar lewat velocity / animation)
-		local vel = hrp.AssemblyLinearVelocity.Magnitude
-		if vel < 8 then continue end
-
-		-- Parry
 		lastParry = tick()
-		VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)  -- Right Click down
-		task.wait(0.05)
-		VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0) -- Right Click up
+		VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+		task.wait(0.04)
+		VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0)
 		break
 	end
 end
 
--- ========== MAIN LOOP ==========
+-- Main Loop
 RS.RenderStepped:Connect(function()
-	-- Speed (versi simple)
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	-- Speed
 	if S.Speed and hum then
 		hum.WalkSpeed = S.SpeedVal
 	elseif hum then
 		hum.WalkSpeed = 16
 	end
 
-	-- Circle
-	UpdateCircle()
-
-	-- Auto Parry
-	TryAutoParry()
-end)
-
--- Hotkeys
-UIS.InputBegan:Connect(function(input, gp)
-	if gp then return end
-
-	if input.KeyCode == Enum.KeyCode.RightShift then
-		Main.Visible = not Main.Visible
+	-- Fly
+	if S.Fly then
+		if not flying then StartFly() end
+		if flying and flyBV and hrp then
+			local move = Vector3.zero
+			local cf = Camera.CFrame
+			if UIS:IsKeyDown(Enum.KeyCode.W) then move += cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.S) then move -= cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.A) then move -= cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.D) then move += cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.yAxis end
+			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
+			flyBV.Velocity = move.Magnitude > 0 and move.Unit * S.FlySpeed or Vector3.zero
+			if flyBG then flyBG.CFrame = cf end
+		end
+	else
+		if flying then StopFly() end
 	end
 
+	-- Stretched
+	if S.Stretched then
+		Camera.CFrame = Camera.CFrame * CFrame.new(0, 0, 0, 1, 0, 0, 0, S.StretchVal, 0, 0, 0, 1)
+	end
+	if S.FOVStretch then
+		Camera.FieldOfView = S.FOVVal
+	end
+
+	-- Visuals
+	if char then
+		ApplyHeadless(char)
+		ApplyKorblox(char)
+	end
+	UpdateChams()
+	UpdateCircle()
+	TryParry()
+
+	-- FPS Boost
+	if S.FPSBoost then
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 9e9
+		settings().Rendering.QualityLevel = 1
+	end
+end)
+
+-- Character Added
+LP.CharacterAdded:Connect(function(char)
+	task.wait(0.8)
+	ApplyHeadless(char)
+	ApplyKorblox(char)
+end)
+
+-- Input
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.RightShift then
+		S.Panel = not S.Panel
+		Main.Visible = S.Panel
+	end
 	if input.KeyCode == Enum.KeyCode.L then
 		S.Speed = not S.Speed
 	end
-
 	if input.KeyCode == Enum.KeyCode.N then
-		S.AutoSkillPerfect = not S.AutoSkillPerfect
+		S.Perfect = not S.Perfect
+	end
+	if input.KeyCode == Enum.KeyCode.Y then
+		S.Cursor = not S.Cursor
+		UIS.MouseIconEnabled = S.Cursor
+		UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 	end
 end)
 
 -- Drag
-local dragging, dragStart, startPos
-TopBar.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = true
-		dragStart = input.Position
-		startPos = Main.Position
+local drag, start, pos
+Top.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 then
+		drag = true
+		start = i.Position
+		pos = Main.Position
 	end
 end)
-
-UIS.InputChanged:Connect(function(input)
-	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-		local delta = input.Position - dragStart
-		Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+UIS.InputChanged:Connect(function(i)
+	if drag and i.UserInputType == Enum.UserInputType.MouseMovement then
+		local d = i.Position - start
+		Main.Position = UDim2.new(pos.X.Scale, pos.X.Offset + d.X, pos.Y.Scale, pos.Y.Offset + d.Y)
 	end
 end)
-
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = false
-	end
+UIS.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end
 end)
 
-print("BZX HUB loaded | discord.gg/krmSxCZc6d")
+print("[BZX HUB] Loaded | discord.gg/krmSxCZc6d")
