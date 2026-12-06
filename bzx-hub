@@ -3,7 +3,6 @@ local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local VIM = game:GetService("VirtualInputManager")
-local TweenService = game:GetService("TweenService")
 
 local LP = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -35,8 +34,8 @@ local S = {
 	ParrySens = 5,
 	CircleSize = 5,
 
-	KillerCol = Color3.fromRGB(255, 55, 55),
-	SurvivorCol = Color3.fromRGB(55, 175, 255),
+	KillerCol = Color3.fromRGB(255, 50, 50),
+	SurvivorCol = Color3.fromRGB(50, 170, 255),
 }
 
 local flying, flyBV, flyBG = false, nil, nil
@@ -51,7 +50,7 @@ pcall(function()
 	end
 end)
 
--- ========== GUI (Panel Lama Style) ==========
+-- ========== GUI ==========
 local Gui = Instance.new("ScreenGui")
 Gui.Name = "BZXHub"
 Gui.ResetOnSpawn = false
@@ -60,127 +59,100 @@ Gui.IgnoreGuiInset = true
 Gui.Parent = CoreGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 420, 0, 480)
-Main.Position = UDim2.new(0.5, -210, 0.5, -240)
-Main.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-Main.BackgroundTransparency = 0.14
+Main.Size = UDim2.new(0, 380, 0, 460)
+Main.Position = UDim2.new(0.5, -190, 0.5, -230)
+Main.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+Main.BackgroundTransparency = 0.08
 Main.BorderSizePixel = 0
 Main.Parent = Gui
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
 
-local Stroke = Instance.new("UIStroke")
-Stroke.Color = Color3.fromRGB(65, 65, 90)
-Stroke.Thickness = 1
-Stroke.Transparency = 0.4
-Stroke.Parent = Main
-
--- Top Bar
 local Top = Instance.new("Frame")
-Top.Size = UDim2.new(1, 0, 0, 40)
-Top.BackgroundColor3 = Color3.fromRGB(26, 26, 34)
-Top.BackgroundTransparency = 0.1
+Top.Size = UDim2.new(1, 0, 0, 36)
+Top.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
 Top.BorderSizePixel = 0
 Top.Parent = Main
-Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", Top).CornerRadius = UDim.new(0, 10)
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 130, 1, 0)
-Title.Position = UDim2.new(0, 14, 0, 0)
+Title.Size = UDim2.new(0, 120, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "BZX HUB"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 16
+Title.TextSize = 15
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Top
 
 local Discord = Instance.new("TextLabel")
-Discord.Size = UDim2.new(0, 170, 1, 0)
-Discord.Position = UDim2.new(0, 130, 0, 0)
+Discord.Size = UDim2.new(0, 160, 1, 0)
+Discord.Position = UDim2.new(0, 115, 0, 0)
 Discord.BackgroundTransparency = 1
 Discord.Text = "discord.gg/krmSxCZc6d"
-Discord.TextColor3 = Color3.fromRGB(150, 155, 180)
+Discord.TextColor3 = Color3.fromRGB(150, 155, 175)
 Discord.Font = Enum.Font.Gotham
 Discord.TextSize = 11
 Discord.TextXAlignment = Enum.TextXAlignment.Left
 Discord.Parent = Top
 
-local GameName = Instance.new("TextLabel")
-GameName.Size = UDim2.new(0, 110, 1, 0)
-GameName.Position = UDim2.new(1, -120, 0, 0)
-GameName.BackgroundTransparency = 1
-GameName.Text = "Violence District"
-GameName.TextColor3 = Color3.fromRGB(170, 175, 200)
-GameName.Font = Enum.Font.Gotham
-GameName.TextSize = 11
-GameName.TextXAlignment = Enum.TextXAlignment.Right
-GameName.Parent = Top
-
--- Content
 local Content = Instance.new("ScrollingFrame")
-Content.Size = UDim2.new(1, -16, 1, -52)
-Content.Position = UDim2.new(0, 8, 0, 46)
+Content.Size = UDim2.new(1, -12, 1, -44)
+Content.Position = UDim2.new(0, 6, 0, 40)
 Content.BackgroundTransparency = 1
 Content.BorderSizePixel = 0
 Content.ScrollBarThickness = 3
-Content.ScrollBarImageColor3 = Color3.fromRGB(90, 90, 120)
 Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Content.CanvasSize = UDim2.new(0, 0, 0, 0)
 Content.Parent = Main
 
 local List = Instance.new("UIListLayout")
-List.Padding = UDim.new(0, 5)
+List.Padding = UDim.new(0, 4)
 List.Parent = Content
 
-local Pad = Instance.new("UIPadding")
-Pad.PaddingTop = UDim.new(0, 4)
-Pad.PaddingBottom = UDim.new(0, 10)
-Pad.Parent = Content
-
--- Helpers
-local function Section(text)
+-- UI Functions
+local function AddSection(text)
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -4, 0, 18)
+	l.Size = UDim2.new(1, 0, 0, 18)
 	l.BackgroundTransparency = 1
 	l.Text = text
-	l.TextColor3 = Color3.fromRGB(145, 150, 175)
+	l.TextColor3 = Color3.fromRGB(140, 145, 165)
 	l.Font = Enum.Font.GothamBold
-	l.TextSize = 12
+	l.TextSize = 11
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.Parent = Content
 end
 
-local function Toggle(name, default, callback)
+local function AddToggle(name, default, callback)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -4, 0, 30)
-	btn.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
-	btn.BackgroundTransparency = 0.2
+	btn.Size = UDim2.new(1, 0, 0, 28)
+	btn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.Parent = Content
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -48, 1, 0)
+	label.Size = UDim2.new(1, -45, 1, 0)
 	label.Position = UDim2.new(0, 10, 0, 0)
 	label.BackgroundTransparency = 1
 	label.Text = name
-	label.TextColor3 = Color3.fromRGB(235, 235, 245)
+	label.TextColor3 = Color3.fromRGB(230, 230, 240)
 	label.Font = Enum.Font.Gotham
-	label.TextSize = 13
+	label.TextSize = 12
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Parent = btn
 
 	local sw = Instance.new("Frame")
-	sw.Size = UDim2.new(0, 32, 0, 16)
-	sw.Position = UDim2.new(1, -40, 0.5, -8)
-	sw.BackgroundColor3 = default and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(55, 55, 70)
+	sw.Size = UDim2.new(0, 30, 0, 15)
+	sw.Position = UDim2.new(1, -38, 0.5, -7.5)
+	sw.BackgroundColor3 = default and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(60, 60, 75)
 	sw.Parent = btn
 	Instance.new("UICorner", sw).CornerRadius = UDim.new(1, 0)
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 12, 0, 12)
-	knob.Position = default and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+	knob.Size = UDim2.new(0, 11, 0, 11)
+	knob.Position = default and UDim2.new(1, -13, 0.5, -5.5) or UDim2.new(0, 2, 0.5, -5.5)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	knob.Parent = sw
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
@@ -188,34 +160,33 @@ local function Toggle(name, default, callback)
 	local state = default
 	btn.MouseButton1Click:Connect(function()
 		state = not state
-		sw.BackgroundColor3 = state and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(55, 55, 70)
-		knob.Position = state and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+		sw.BackgroundColor3 = state and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(60, 60, 75)
+		knob.Position = state and UDim2.new(1, -13, 0.5, -5.5) or UDim2.new(0, 2, 0.5, -5.5)
 		callback(state)
 	end)
 end
 
-local function Slider(name, min, max, default, callback)
+local function AddSlider(name, min, max, default, callback)
 	local f = Instance.new("Frame")
-	f.Size = UDim2.new(1, -4, 0, 46)
-	f.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
-	f.BackgroundTransparency = 0.2
+	f.Size = UDim2.new(1, 0, 0, 42)
+	f.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
 	f.Parent = Content
 	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
 
 	local lab = Instance.new("TextLabel")
-	lab.Size = UDim2.new(1, -14, 0, 17)
+	lab.Size = UDim2.new(1, -12, 0, 16)
 	lab.Position = UDim2.new(0, 8, 0, 3)
 	lab.BackgroundTransparency = 1
 	lab.Text = name .. ": " .. default
-	lab.TextColor3 = Color3.fromRGB(225, 225, 240)
+	lab.TextColor3 = Color3.fromRGB(220, 220, 235)
 	lab.Font = Enum.Font.Gotham
-	lab.TextSize = 12
+	lab.TextSize = 11
 	lab.TextXAlignment = Enum.TextXAlignment.Left
 	lab.Parent = f
 
 	local bar = Instance.new("Frame")
-	bar.Size = UDim2.new(1, -16, 0, 5)
-	bar.Position = UDim2.new(0, 8, 0, 28)
+	bar.Size = UDim2.new(1, -16, 0, 4)
+	bar.Position = UDim2.new(0, 8, 0, 26)
 	bar.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
 	bar.Parent = f
 	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
@@ -244,43 +215,43 @@ local function Slider(name, min, max, default, callback)
 	end)
 end
 
--- Build
-Section("VISUALS")
-Toggle("Headless", false, function(v) S.Headless = v end)
-Toggle("Korblox", false, function(v) S.Korblox = v end)
-Toggle("Killer Chams", false, function(v) S.KillerChams = v end)
-Toggle("Survivor Chams", false, function(v) S.SurvivorChams = v end)
+-- Build Panel
+AddSection("VISUALS")
+AddToggle("Headless", false, function(v) S.Headless = v end)
+AddToggle("Korblox", false, function(v) S.Korblox = v end)
+AddToggle("Killer Chams", false, function(v) S.KillerChams = v end)
+AddToggle("Survivor Chams", false, function(v) S.SurvivorChams = v end)
 
-Section("CAMERA")
-Toggle("Stretched Res", false, function(v) S.Stretched = v end)
-Slider("Stretch", 40, 100, 70, function(v) S.StretchVal = v / 100 end)
-Toggle("FOV Stretch", false, function(v) S.FOVStretch = v end)
-Slider("FOV", 70, 120, 90, function(v) S.FOVVal = v end)
+AddSection("CAMERA")
+AddToggle("Stretched Res", false, function(v) S.Stretched = v end)
+AddSlider("Stretch", 40, 100, 70, function(v) S.StretchVal = v / 100 end)
+AddToggle("FOV Stretch", false, function(v) S.FOVStretch = v end)
+AddSlider("FOV", 70, 120, 90, function(v) S.FOVVal = v end)
 
-Section("MOVEMENT")
-Toggle("Speed Hack (L)", false, function(v) S.Speed = v end)
-Slider("Speed Value", 16, 120, 16, function(v) S.SpeedVal = v end)
-Toggle("Fly", false, function(v) S.Fly = v end)
-Slider("Fly Speed", 20, 100, 50, function(v) S.FlySpeed = v end)
+AddSection("MOVEMENT")
+AddToggle("Speed Hack (L)", false, function(v) S.Speed = v end)
+AddSlider("Speed Value", 16, 120, 16, function(v) S.SpeedVal = v end)
+AddToggle("Fly", false, function(v) S.Fly = v end)
+AddSlider("Fly Speed", 20, 100, 50, function(v) S.FlySpeed = v end)
 
-Section("COMBAT")
-Toggle("Auto Skillcheck", false, function(v) S.AutoSkill = v end)
-Toggle("Perfect Mode (N)", true, function(v) S.Perfect = v end)
-Toggle("Auto Parry", false, function(v) S.AutoParry = v end)
-Slider("Parry Sensitivity", 1, 10, 5, function(v) S.ParrySens = v end)
+AddSection("COMBAT")
+AddToggle("Auto Skillcheck", false, function(v) S.AutoSkill = v end)
+AddToggle("Perfect Mode (N)", true, function(v) S.Perfect = v end)
+AddToggle("Auto Parry", false, function(v) S.AutoParry = v end)
+AddSlider("Parry Sensitivity", 1, 10, 5, function(v) S.ParrySens = v end)
 
-Section("MISC")
-Toggle("Circle", false, function(v) S.Circle = v end)
-Slider("Circle Size", 1, 10, 5, function(v) S.CircleSize = v end)
-Toggle("Spectator Count", true, function(v) S.Spectator = v end)
-Toggle("FPS Boost", false, function(v) S.FPSBoost = v end)
+AddSection("MISC")
+AddToggle("Circle", false, function(v) S.Circle = v end)
+AddSlider("Circle Size", 1, 10, 5, function(v) S.CircleSize = v end)
+AddToggle("Spectator Count", true, function(v) S.Spectator = v end)
+AddToggle("FPS Boost", false, function(v) S.FPSBoost = v end)
 
 -- Spectator Label
 SpecLabel = Instance.new("TextLabel")
-SpecLabel.Size = UDim2.new(0, 150, 0, 22)
-SpecLabel.Position = UDim2.new(1, -160, 0, 10)
+SpecLabel.Size = UDim2.new(0, 140, 0, 22)
+SpecLabel.Position = UDim2.new(1, -150, 0, 10)
 SpecLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
-SpecLabel.BackgroundTransparency = 0.25
+SpecLabel.BackgroundTransparency = 0.3
 SpecLabel.Text = "Spectators: 0"
 SpecLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 SpecLabel.Font = Enum.Font.GothamBold
@@ -302,7 +273,7 @@ end
 
 local function ApplyKorblox(char)
 	if not S.Korblox then return end
-	for _, n in ipairs({"LeftFoot","RightFoot","LeftLowerLeg","RightLowerLeg"}) do
+	for _, n in ipairs({"LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"}) do
 		local p = char:FindFirstChild(n)
 		if p then
 			p.Transparency = 1
@@ -356,7 +327,7 @@ local function StartFly()
 	flyBV.Parent = hrp
 	flyBG = Instance.new("BodyGyro")
 	flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-	flyBG.P = 3500
+	flyBG.P = 3000
 	flyBG.Parent = hrp
 end
 
@@ -386,8 +357,8 @@ local function UpdateCircle()
 		CirclePart.Shape = Enum.PartType.Cylinder
 		CirclePart.Parent = workspace
 	end
-	local sz = 3.3 + (S.CircleSize * 1.65)
-	CirclePart.Size = Vector3.new(0.12, sz, sz)
+	local sz = 3.3 + (S.CircleSize * 1.6)
+	CirclePart.Size = Vector3.new(0.11, sz, sz)
 	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.95, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
@@ -497,7 +468,7 @@ task.spawn(function()
 		else
 			SpecLabel.Visible = false
 		end
-		task.wait(0.75)
+		task.wait(0.7)
 	end
 end)
 
@@ -545,5 +516,3 @@ end)
 UIS.InputEnded:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
 end)
-
-print("[BZX HUB] Loaded | discord.gg/krmSxCZc6d")
