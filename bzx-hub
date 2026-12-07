@@ -904,7 +904,7 @@ end
 -- Auto Parry (Agresif)
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.75 then return end  -- cooldown lebih lama biar tidak spam
+	if tick() - lastParry < 0.8 then return end
 
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -923,67 +923,38 @@ local function TryAutoParry()
 		-- Deteksi Killer
 		local isKiller = false
 		local fullName = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
-		if fullName:find("killer") then
-			isKiller = true
-		end
-		if plr.Team and tostring(plr.Team.Name):lower():find("killer") then
-			isKiller = true
-		end
+		if fullName:find("killer") then isKiller = true end
+		if plr.Team and tostring(plr.Team.Name):lower():find("killer") then isKiller = true end
 		if not isKiller then continue end
 
 		local dist = (hrp.Position - myHRP.Position).Magnitude
-		if dist > 11 then continue end
+		if dist > 12 then continue end
 
-		-- Harus menghadap ke kita
 		local look = hrp.CFrame.LookVector
 		local toMe = (myHRP.Position - hrp.Position).Unit
 		local dot = look:Dot(toMe)
-		if dot < 0.48 then continue end
 
-		local attacking = false
-		local foundAnim = ""
+		if dot < 0.3 then continue end
 
-		-- Hanya percaya Animation (paling akurat)
+		-- DEBUG: Print semua animasi yang sedang diputar killer
 		pcall(function()
+			local anims = {}
 			for _, track in pairs(hum:GetPlayingAnimationTracks()) do
-				local name = string.lower(track.Name or "")
-				foundAnim = name
+				table.insert(anims, track.Name)
+			end
 
-				if name:find("attack") or name:find("swing") or name:find("slash")
-				or name:find("hit") or name:find("claw") or name:find("strike")
-				or name:find("m1") or name:find("swipe") or name:find("lunge")
-				or name:find("punch") or name:find("smack") or name:find("stab")
-				or name:find("chop") or name:find("shank") then
-					attacking = true
-					break
+			if #anims > 0 then
+				print("========== KILLER ANIMATIONS ==========")
+				print("Distance:", math.floor(dist * 10) / 10)
+				print("Looking at you (dot):", math.floor(dot * 100) / 100)
+				for i, name in ipairs(anims) do
+					print(i, "→", name)
 				end
+				print("=====================================")
 			end
 		end)
 
-		-- Tambahan: velocity harus cukup kencang ke arah kita
-		if not attacking then
-			local vel = hrp.AssemblyLinearVelocity
-			if vel.Magnitude > 11 and vel.Unit:Dot(toMe) > 0.65 then
-				attacking = true
-			end
-		end
-
-		if attacking then
-			lastParry = tick()
-
-			pcall(function()
-				VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-				task.wait(0.03)
-				VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0)
-			end)
-
-			pcall(function()
-				if mouse2click then mouse2click() end
-			end)
-
-			print("[BZX Parry] REAL Attack | Dist:", math.floor(dist*10)/10, "| Anim:", foundAnim)
-			break
-		end
+		-- Sementara jangan parry dulu, kita cuma mau lihat nama animasinya
 	end
 end
 
