@@ -1,3 +1,6 @@
+-- BZX HUB | Full (Android Support + Better Auto Parry)
+-- discord.gg/krmSxCZc6d
+
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
@@ -186,10 +189,12 @@ local function Toggle(name, def, cb)
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.Parent = f
 
-	local bg = Instance.new("Frame")
+	local bg = Instance.new("TextButton")
 	bg.Size = UDim2.new(0, 36, 0, 18)
 	bg.Position = UDim2.new(1, -46, 0.5, -9)
 	bg.BackgroundColor3 = def and Color3.fromRGB(60, 150, 90) or Color3.fromRGB(50, 50, 60)
+	bg.Text = ""
+	bg.AutoButtonColor = false
 	bg.BorderSizePixel = 0
 	bg.Parent = f
 	Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
@@ -203,14 +208,15 @@ local function Toggle(name, def, cb)
 	Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
 
 	local st = def
-	bg.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 then
-			st = not st
-			bg.BackgroundColor3 = st and Color3.fromRGB(60, 150, 90) or Color3.fromRGB(50, 50, 60)
-			kn.Position = st and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
-			if cb then cb(st) end
-		end
-	end)
+
+	local function toggle()
+		st = not st
+		bg.BackgroundColor3 = st and Color3.fromRGB(60, 150, 90) or Color3.fromRGB(50, 50, 60)
+		kn.Position = st and UDim2.new(1, -15, 0.5, -6) or UDim2.new(0, 3, 0.5, -6)
+		if cb then cb(st) end
+	end
+
+	bg.MouseButton1Click:Connect(toggle)
 end
 
 local function Slider(name, min, max, def, cb, flt)
@@ -268,19 +274,19 @@ local function Slider(name, min, max, def, cb, flt)
 	end
 
 	bg.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			sliding = true
 			Main.Draggable = false
 			upd(i.Position.X)
 		end
 	end)
 	UIS.InputChanged:Connect(function(i)
-		if sliding and i.UserInputType == Enum.UserInputType.MouseMovement then
+		if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			upd(i.Position.X)
 		end
 	end)
 	UIS.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			sliding = false
 			Main.Draggable = true
 		end
@@ -301,7 +307,6 @@ local function Btn(name, cb)
 	b.MouseButton1Click:Connect(cb)
 end
 
--- Proper Color Picker
 local function ColorPicker(name, def, cb)
 	local f = Instance.new("Frame")
 	f.Size = UDim2.new(1, -4, 0, 30)
@@ -485,19 +490,19 @@ local function ColorPicker(name, def, cb)
 		local draggingSV, draggingHue = false, false
 
 		SV.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				draggingSV = true
 			end
 		end)
 
 		hueBar.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				draggingHue = true
 			end
 		end)
 
 		UIS.InputChanged:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseMovement then
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 				if draggingSV then
 					local pos = SV.AbsolutePosition
 					local size = SV.AbsoluteSize
@@ -515,7 +520,7 @@ local function ColorPicker(name, def, cb)
 		end)
 
 		UIS.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				draggingSV = false
 				draggingHue = false
 			end
@@ -866,7 +871,6 @@ function StopFly()
 	end
 end
 
--- Circle Outline Only
 local function UpdateCircle()
 	if not S.Circle then
 		if CirclePart then
@@ -897,7 +901,7 @@ local function UpdateCircle()
 	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.98, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
--- Auto Parry
+-- Auto Parry (Agresif)
 local function TryAutoParry()
 	if not S.AutoParry then return end
 	if tick() - lastParry < 0.45 then return end
@@ -916,7 +920,6 @@ local function TryAutoParry()
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not hrp or not hum or hum.Health <= 0 then continue end
 
-		-- Deteksi Killer (lebih longgar)
 		local isKiller = false
 		local n = (plr.Name .. (plr.DisplayName or "")):lower()
 		if n:find("killer") or (plr.Team and tostring(plr.Team):lower():find("killer")) then
@@ -927,25 +930,20 @@ local function TryAutoParry()
 		local dist = (hrp.Position - myHRP.Position).Magnitude
 		if dist > 13 then continue end
 
-		-- Cek apakah menghadap ke kita
 		local look = hrp.CFrame.LookVector
 		local toMe = (myHRP.Position - hrp.Position).Unit
 		local dot = look:Dot(toMe)
 
-		-- Sangat longgar supaya lebih mudah trigger
 		local minDot = 0.15 + (S.ParrySens * 0.04)
 		if dot < minDot then continue end
 
-		-- Deteksi attack lebih agresif
 		local attacking = false
 
-		-- 1. Velocity ke arah kita
 		local vel = hrp.AssemblyLinearVelocity
 		if vel.Magnitude > 5 and vel.Unit:Dot(toMe) > 0.3 then
 			attacking = true
 		end
 
-		-- 2. Animation
 		pcall(function()
 			for _, track in pairs(hum:GetPlayingAnimationTracks()) do
 				local name = string.lower(track.Name or "")
@@ -958,27 +956,50 @@ local function TryAutoParry()
 			end
 		end)
 
-		-- 3. Kalau sangat dekat + menghadap, langsung anggap attack
 		if dist < 8.5 and dot > 0.45 then
 			attacking = true
 		end
 
 		if attacking then
 			lastParry = tick()
-
-			-- Parry (Right Click)
 			pcall(function()
-				VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)  -- MouseButton2 Down
+				VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)
 				task.wait(0.025)
-				VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0) -- MouseButton2 Up
+				VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0)
 			end)
-
-			-- Debug (hapus nanti kalau sudah jalan)
-			-- print("Parry triggered! Distance:", math.floor(dist))
-
 			break
 		end
 	end
+end
+
+function Save(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok = pcall(function()
+		if not isfolder(ConfigFolder) then makefolder(ConfigFolder) end
+		writefile(ConfigFolder.."/"..n..".json", HttpService:JSONEncode(S))
+	end)
+	Notif(ok and ("Saved "..n) or "Gagal")
+end
+
+function Load(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok, d = pcall(function() return HttpService:JSONDecode(readfile(ConfigFolder.."/"..n..".json")) end)
+	if ok and d then
+		for k, v in pairs(d) do S[k] = v end
+		ApplyVis()
+		ApplyPerf()
+		Spec.Visible = S.Spectator
+		Notif("Loaded!")
+	else Notif("Tidak ada") end
+end
+
+function Del(n)
+	n = (n or ""):gsub("%s+", "")
+	if n == "" then Notif("Nama kosong!") return end
+	local ok = pcall(function() delfile(ConfigFolder.."/"..n..".json") end)
+	Notif(ok and ("Deleted "..n) or "Gagal")
 end
 
 -- ========== MAIN LOOP ==========
@@ -1122,7 +1143,6 @@ RS.RenderStepped:Connect(function()
 	TryAutoParry()
 end)
 
--- Spectator
 task.spawn(function()
 	while true do
 		if S.Spectator then
