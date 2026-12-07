@@ -904,7 +904,7 @@ end
 -- Auto Parry (Agresif)
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.45 then return end
+	if tick() - lastParry < 0.65 then return end
 
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -920,6 +920,7 @@ local function TryAutoParry()
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not hrp or not hum or hum.Health <= 0 then continue end
 
+		-- Cek Killer
 		local isKiller = false
 		local n = (plr.Name .. (plr.DisplayName or "")):lower()
 		if n:find("killer") or (plr.Team and tostring(plr.Team):lower():find("killer")) then
@@ -928,78 +929,55 @@ local function TryAutoParry()
 		if not isKiller then continue end
 
 		local dist = (hrp.Position - myHRP.Position).Magnitude
-		if dist > 13 then continue end
+		if dist > 12 then continue end
 
+		-- Harus menghadap ke kita
 		local look = hrp.CFrame.LookVector
 		local toMe = (myHRP.Position - hrp.Position).Unit
 		local dot = look:Dot(toMe)
 
-		local minDot = 0.15 + (S.ParrySens * 0.04)
+		-- Sensitivity (lebih tinggi = lebih ketat)
+		local minDot = 0.42 + (S.ParrySens * 0.045)
 		if dot < minDot then continue end
 
 		local attacking = false
 
-		local vel = hrp.AssemblyLinearVelocity
-		if vel.Magnitude > 5 and vel.Unit:Dot(toMe) > 0.3 then
-			attacking = true
-		end
-
+		-- 1. Cek Animation (paling penting)
 		pcall(function()
 			for _, track in pairs(hum:GetPlayingAnimationTracks()) do
 				local name = string.lower(track.Name or "")
 				if name:find("attack") or name:find("swing") or name:find("slash")
 				or name:find("hit") or name:find("claw") or name:find("strike")
-				or name:find("m1") or name:find("swipe") or name:find("lunge") then
+				or name:find("m1") or name:find("swipe") or name:find("lunge")
+				or name:find("punch") or name:find("smack") then
 					attacking = true
 					break
 				end
 			end
 		end)
 
-		if dist < 8.5 and dot > 0.45 then
-			attacking = true
+		-- 2. Cek velocity ke arah kita (sedang maju menyerang)
+		local vel = hrp.AssemblyLinearVelocity
+		if vel.Magnitude > 9 then
+			local velDot = vel.Unit:Dot(toMe)
+			if velDot > 0.55 then
+				attacking = true
+			end
 		end
 
+		-- Jangan trigger hanya karena dekat
 		if attacking then
 			lastParry = tick()
+
 			pcall(function()
 				VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-				task.wait(0.025)
+				task.wait(0.03)
 				VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0)
 			end)
+
 			break
 		end
 	end
-end
-
-function Save(n)
-	n = (n or ""):gsub("%s+", "")
-	if n == "" then Notif("Nama kosong!") return end
-	local ok = pcall(function()
-		if not isfolder(ConfigFolder) then makefolder(ConfigFolder) end
-		writefile(ConfigFolder.."/"..n..".json", HttpService:JSONEncode(S))
-	end)
-	Notif(ok and ("Saved "..n) or "Gagal")
-end
-
-function Load(n)
-	n = (n or ""):gsub("%s+", "")
-	if n == "" then Notif("Nama kosong!") return end
-	local ok, d = pcall(function() return HttpService:JSONDecode(readfile(ConfigFolder.."/"..n..".json")) end)
-	if ok and d then
-		for k, v in pairs(d) do S[k] = v end
-		ApplyVis()
-		ApplyPerf()
-		Spec.Visible = S.Spectator
-		Notif("Loaded!")
-	else Notif("Tidak ada") end
-end
-
-function Del(n)
-	n = (n or ""):gsub("%s+", "")
-	if n == "" then Notif("Nama kosong!") return end
-	local ok = pcall(function() delfile(ConfigFolder.."/"..n..".json") end)
-	Notif(ok and ("Deleted "..n) or "Gagal")
 end
 
 -- ========== MAIN LOOP ==========
