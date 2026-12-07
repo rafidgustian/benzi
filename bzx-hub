@@ -904,7 +904,7 @@ end
 -- Auto Parry (Agresif)
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.6 then return end
+	if tick() - lastParry < 0.75 then return end  -- cooldown lebih lama biar tidak spam
 
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -929,67 +929,59 @@ local function TryAutoParry()
 		if plr.Team and tostring(plr.Team.Name):lower():find("killer") then
 			isKiller = true
 		end
-		-- Fallback: kalau hanya 1 orang yang bukan survivor, anggap killer
-		if not isKiller and #Players:GetPlayers() <= 6 then
-			-- biarkan dulu
-		end
-
 		if not isKiller then continue end
 
 		local dist = (hrp.Position - myHRP.Position).Magnitude
 		if dist > 11 then continue end
 
+		-- Harus menghadap ke kita
 		local look = hrp.CFrame.LookVector
 		local toMe = (myHRP.Position - hrp.Position).Unit
 		local dot = look:Dot(toMe)
-
-		if dot < 0.35 then continue end -- harus cukup menghadap
+		if dot < 0.48 then continue end
 
 		local attacking = false
-		local animNameFound = ""
+		local foundAnim = ""
 
-		-- Cek Animation (yang paling penting)
+		-- Hanya percaya Animation (paling akurat)
 		pcall(function()
 			for _, track in pairs(hum:GetPlayingAnimationTracks()) do
 				local name = string.lower(track.Name or "")
-				animNameFound = name
+				foundAnim = name
 
 				if name:find("attack") or name:find("swing") or name:find("slash")
 				or name:find("hit") or name:find("claw") or name:find("strike")
 				or name:find("m1") or name:find("swipe") or name:find("lunge")
-				or name:find("punch") or name:find("smack") or name:find("shank")
-				or name:find("stab") or name:find("chop") or name:find("swipe") then
+				or name:find("punch") or name:find("smack") or name:find("stab")
+				or name:find("chop") or name:find("shank") then
 					attacking = true
 					break
 				end
 			end
 		end)
 
-		-- Kalau sangat dekat + menghadap kuat, anggap attack
-		if dist < 7.5 and dot > 0.6 then
-			attacking = true
+		-- Tambahan: velocity harus cukup kencang ke arah kita
+		if not attacking then
+			local vel = hrp.AssemblyLinearVelocity
+			if vel.Magnitude > 11 and vel.Unit:Dot(toMe) > 0.65 then
+				attacking = true
+			end
 		end
 
 		if attacking then
 			lastParry = tick()
 
-			-- Cara 1: VirtualInputManager
 			pcall(function()
 				VIM:SendMouseButtonEvent(0, 0, 1, true, game, 0)
 				task.wait(0.03)
 				VIM:SendMouseButtonEvent(0, 0, 1, false, game, 0)
 			end)
 
-			-- Cara 2: Alternatif (kalau executor support)
 			pcall(function()
-				if mouse2click then
-					mouse2click()
-				end
+				if mouse2click then mouse2click() end
 			end)
 
-			-- Debug (buka console/F9 untuk lihat)
-			print("[BZX Parry] Triggered | Dist:", math.floor(dist*10)/10, "| Dot:", math.floor(dot*100)/100, "| Anim:", animNameFound)
-
+			print("[BZX Parry] REAL Attack | Dist:", math.floor(dist*10)/10, "| Anim:", foundAnim)
 			break
 		end
 	end
