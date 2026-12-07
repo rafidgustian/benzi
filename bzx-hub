@@ -30,7 +30,6 @@ local S = {
 	Cursor = true,
 	Panel = true,
 
-	-- Fitur baru
 	AutoParry = false,
 	ParrySens = 5,
 	Circle = false,
@@ -43,7 +42,6 @@ local lastParry = 0
 local ActiveK, ActiveS = {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
-local currentOffset = Vector3.zero
 local lastCamCF = nil
 local CirclePart = nil
 
@@ -106,7 +104,10 @@ Close.Font = Enum.Font.GothamBold
 Close.BorderSizePixel = 0
 Close.Parent = TitleBar
 Instance.new("UICorner", Close).CornerRadius = UDim.new(0, 6)
-Close.MouseButton1Click:Connect(function() Main.Visible = false S.Panel = false end)
+Close.MouseButton1Click:Connect(function()
+	Main.Visible = false
+	S.Panel = false
+end)
 
 local Side = Instance.new("Frame")
 Side.Size = UDim2.new(0, 110, 1, -42)
@@ -300,6 +301,7 @@ local function Btn(name, cb)
 	b.MouseButton1Click:Connect(cb)
 end
 
+-- Proper Color Picker
 local function ColorPicker(name, def, cb)
 	local f = Instance.new("Frame")
 	f.Size = UDim2.new(1, -4, 0, 30)
@@ -309,7 +311,7 @@ local function ColorPicker(name, def, cb)
 	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
 
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(0.6, 0, 1, 0)
+	l.Size = UDim2.new(0.55, 0, 1, 0)
 	l.Position = UDim2.new(0, 10, 0, 0)
 	l.BackgroundTransparency = 1
 	l.Text = name
@@ -320,8 +322,8 @@ local function ColorPicker(name, def, cb)
 	l.Parent = f
 
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0, 55, 0, 18)
-	btn.Position = UDim2.new(1, -65, 0.5, -9)
+	btn.Size = UDim2.new(0, 70, 0, 18)
+	btn.Position = UDim2.new(1, -80, 0.5, -9)
 	btn.BackgroundColor3 = def
 	btn.Text = ""
 	btn.BorderSizePixel = 0
@@ -329,22 +331,205 @@ local function ColorPicker(name, def, cb)
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
 
 	btn.MouseButton1Click:Connect(function()
-		-- Simple color cycle for now (bisa diganti full picker nanti)
-		local colors = {
-			Color3.fromRGB(255, 50, 50),
-			Color3.fromRGB(50, 180, 255),
-			Color3.fromRGB(50, 255, 100),
-			Color3.fromRGB(255, 200, 50),
-			Color3.fromRGB(200, 50, 255),
-			Color3.fromRGB(255, 255, 255),
-		}
-		local idx = 1
-		for i, c in ipairs(colors) do
-			if c == btn.BackgroundColor3 then idx = i break end
+		if SG:FindFirstChild("ColorPickerFrame") then
+			SG.ColorPickerFrame:Destroy()
 		end
-		idx = idx % #colors + 1
-		btn.BackgroundColor3 = colors[idx]
-		if cb then cb(colors[idx]) end
+
+		local P = Instance.new("Frame")
+		P.Name = "ColorPickerFrame"
+		P.Size = UDim2.new(0, 220, 0, 280)
+		P.Position = UDim2.new(0.5, -110, 0.5, -140)
+		P.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+		P.BorderSizePixel = 0
+		P.ZIndex = 100
+		P.Parent = SG
+		Instance.new("UICorner", P).CornerRadius = UDim.new(0, 10)
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -20, 0, 24)
+		title.Position = UDim2.new(0, 10, 0, 6)
+		title.BackgroundTransparency = 1
+		title.Text = name
+		title.TextColor3 = Color3.fromRGB(240, 240, 245)
+		title.TextSize = 13
+		title.Font = Enum.Font.GothamBold
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.ZIndex = 101
+		title.Parent = P
+
+		local SV = Instance.new("ImageButton")
+		SV.Size = UDim2.new(0, 160, 0, 120)
+		SV.Position = UDim2.new(0, 12, 0, 36)
+		SV.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+		SV.BorderSizePixel = 0
+		SV.ZIndex = 101
+		SV.Parent = P
+		Instance.new("UICorner", SV).CornerRadius = UDim.new(0, 6)
+
+		local white = Instance.new("Frame")
+		white.Size = UDim2.new(1, 0, 1, 0)
+		white.BackgroundColor3 = Color3.new(1, 1, 1)
+		white.BorderSizePixel = 0
+		white.ZIndex = 102
+		white.Parent = SV
+		Instance.new("UICorner", white).CornerRadius = UDim.new(0, 6)
+		local wg = Instance.new("UIGradient")
+		wg.Transparency = NumberSequence.new{
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1)
+		}
+		wg.Parent = white
+
+		local black = Instance.new("Frame")
+		black.Size = UDim2.new(1, 0, 1, 0)
+		black.BackgroundColor3 = Color3.new(0, 0, 0)
+		black.BorderSizePixel = 0
+		black.ZIndex = 103
+		black.Parent = SV
+		Instance.new("UICorner", black).CornerRadius = UDim.new(0, 6)
+		local bg = Instance.new("UIGradient")
+		bg.Rotation = 90
+		bg.Transparency = NumberSequence.new{
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0)
+		}
+		bg.Parent = black
+
+		local cursor = Instance.new("Frame")
+		cursor.Size = UDim2.new(0, 10, 0, 10)
+		cursor.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		cursor.BorderSizePixel = 0
+		cursor.ZIndex = 104
+		cursor.Parent = SV
+		Instance.new("UICorner", cursor).CornerRadius = UDim.new(1, 0)
+		Instance.new("UIStroke", cursor).Color = Color3.fromRGB(0, 0, 0)
+
+		local hueBar = Instance.new("ImageButton")
+		hueBar.Size = UDim2.new(0, 18, 0, 120)
+		hueBar.Position = UDim2.new(0, 182, 0, 36)
+		hueBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		hueBar.BorderSizePixel = 0
+		hueBar.ZIndex = 101
+		hueBar.Parent = P
+		Instance.new("UICorner", hueBar).CornerRadius = UDim.new(0, 5)
+
+		local hueGrad = Instance.new("UIGradient")
+		hueGrad.Rotation = 90
+		hueGrad.Color = ColorSequence.new{
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0))
+		}
+		hueGrad.Parent = hueBar
+
+		local hueCursor = Instance.new("Frame")
+		hueCursor.Size = UDim2.new(1, 4, 0, 6)
+		hueCursor.Position = UDim2.new(0, -2, 0, 0)
+		hueCursor.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		hueCursor.BorderSizePixel = 0
+		hueCursor.ZIndex = 102
+		hueCursor.Parent = hueBar
+		Instance.new("UICorner", hueCursor).CornerRadius = UDim.new(0, 2)
+
+		local preview = Instance.new("Frame")
+		preview.Size = UDim2.new(0, 40, 0, 40)
+		preview.Position = UDim2.new(0, 12, 0, 168)
+		preview.BackgroundColor3 = def
+		preview.BorderSizePixel = 0
+		preview.ZIndex = 101
+		preview.Parent = P
+		Instance.new("UICorner", preview).CornerRadius = UDim.new(0, 6)
+
+		local apply = Instance.new("TextButton")
+		apply.Size = UDim2.new(0, 90, 0, 28)
+		apply.Position = UDim2.new(1, -102, 1, -40)
+		apply.BackgroundColor3 = Color3.fromRGB(60, 150, 90)
+		apply.Text = "Apply"
+		apply.TextColor3 = Color3.fromRGB(255, 255, 255)
+		apply.TextSize = 12
+		apply.Font = Enum.Font.GothamBold
+		apply.BorderSizePixel = 0
+		apply.ZIndex = 101
+		apply.Parent = P
+		Instance.new("UICorner", apply).CornerRadius = UDim.new(0, 6)
+
+		local cancel = Instance.new("TextButton")
+		cancel.Size = UDim2.new(0, 70, 0, 28)
+		cancel.Position = UDim2.new(0, 12, 1, -40)
+		cancel.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+		cancel.Text = "Cancel"
+		cancel.TextColor3 = Color3.fromRGB(220, 220, 230)
+		cancel.TextSize = 12
+		cancel.Font = Enum.Font.GothamBold
+		cancel.BorderSizePixel = 0
+		cancel.ZIndex = 101
+		cancel.Parent = P
+		Instance.new("UICorner", cancel).CornerRadius = UDim.new(0, 6)
+
+		local h, s, v = Color3.toHSV(def)
+		local current = def
+
+		local function update()
+			current = Color3.fromHSV(h, s, v)
+			preview.BackgroundColor3 = current
+			SV.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+			cursor.Position = UDim2.new(s, -5, 1 - v, -5)
+			hueCursor.Position = UDim2.new(0, -2, h, -3)
+		end
+		update()
+
+		local draggingSV, draggingHue = false, false
+
+		SV.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				draggingSV = true
+			end
+		end)
+
+		hueBar.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				draggingHue = true
+			end
+		end)
+
+		UIS.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement then
+				if draggingSV then
+					local pos = SV.AbsolutePosition
+					local size = SV.AbsoluteSize
+					s = math.clamp((input.Position.X - pos.X) / size.X, 0, 1)
+					v = 1 - math.clamp((input.Position.Y - pos.Y) / size.Y, 0, 1)
+					update()
+				end
+				if draggingHue then
+					local pos = hueBar.AbsolutePosition
+					local size = hueBar.AbsoluteSize
+					h = math.clamp((input.Position.Y - pos.Y) / size.Y, 0, 1)
+					update()
+				end
+			end
+		end)
+
+		UIS.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				draggingSV = false
+				draggingHue = false
+			end
+		end)
+
+		apply.MouseButton1Click:Connect(function()
+			btn.BackgroundColor3 = current
+			if cb then cb(current) end
+			P:Destroy()
+		end)
+
+		cancel.MouseButton1Click:Connect(function()
+			P:Destroy()
+		end)
 	end)
 end
 
@@ -681,10 +866,13 @@ function StopFly()
 	end
 end
 
--- Circle (Outline only)
+-- Circle Outline Only
 local function UpdateCircle()
 	if not S.Circle then
-		if CirclePart then CirclePart:Destroy() CirclePart = nil end
+		if CirclePart then
+			CirclePart:Destroy()
+			CirclePart = nil
+		end
 		return
 	end
 
@@ -696,16 +884,17 @@ local function UpdateCircle()
 		CirclePart.Name = "BZXCircle"
 		CirclePart.Anchored = true
 		CirclePart.CanCollide = false
-		CirclePart.Material = Enum.Material.Neon
+		CirclePart.Material = Enum.Material.ForceField
 		CirclePart.Color = Color3.fromRGB(255, 255, 255)
-		CirclePart.Transparency = 0.75          -- transparan di tengah
+		CirclePart.Transparency = 0.3
 		CirclePart.Shape = Enum.PartType.Cylinder
+		CirclePart.CastShadow = false
 		CirclePart.Parent = workspace
 	end
 
-	local size = 3.4 + (S.CircleSize * 1.7)
-	CirclePart.Size = Vector3.new(0.08, size, size) -- tipis biar keliatan line
-	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.95, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	local size = 3.6 + (S.CircleSize * 1.8)
+	CirclePart.Size = Vector3.new(0.04, size, size)
+	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.98, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
 -- Auto Parry
@@ -776,7 +965,6 @@ end
 
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
-	-- Stretched
 	if S.Stretch then
 		local cf = Cam.CFrame
 		Cam.CFrame = cf * CFrame.new(0, 0, 0, 1, 0, 0, 0, S.StretchVal, 0, 0, 0, 1)
@@ -787,7 +975,6 @@ RS.RenderStepped:Connect(function()
 		Cam.FieldOfView = 70
 	end
 
-	-- DBD Movement
 	if S.DBDMovement then
 		local char = LP.Character
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -805,14 +992,12 @@ RS.RenderStepped:Connect(function()
 		lastCamCF = nil
 	end
 
-	-- Speed
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if S.Speed and hum then
 		hum.WalkSpeed = S.SpeedVal
 	end
 
-	-- Fly
 	if S.Fly then
 		if not flying then StartFly() end
 		if char and flyBV and flyBG then
@@ -834,7 +1019,6 @@ RS.RenderStepped:Connect(function()
 		if flying then StopFly() end
 	end
 
-	-- Chams
 	if S.KillerChams or S.SurvivorChams then
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= LP and p.Character then
@@ -861,7 +1045,6 @@ RS.RenderStepped:Connect(function()
 		end
 	end
 
-	-- Red Light
 	if S.RedLight then
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= LP and p.Character then
@@ -879,7 +1062,6 @@ RS.RenderStepped:Connect(function()
 		end
 	end
 
-	-- Auto Skill
 	if S.AutoSkill and not isSkill and tick() - lastSkill > 0.25 then
 		local pg = LP:FindFirstChild("PlayerGui")
 		if pg then
@@ -918,7 +1100,6 @@ RS.RenderStepped:Connect(function()
 		end
 	end
 
-	-- New features
 	UpdateCircle()
 	TryAutoParry()
 end)
@@ -947,14 +1128,12 @@ task.spawn(function()
 	end
 end)
 
--- Character
 LP.CharacterAdded:Connect(function()
 	task.wait(0.6)
 	ApplyVis()
 end)
 if LP.Character then task.spawn(function() task.wait(0.5) ApplyVis() end) end
 
--- Input
 UIS.InputBegan:Connect(function(i, p)
 	if p then return end
 	if i.KeyCode == Enum.KeyCode.RightShift then
@@ -966,6 +1145,10 @@ UIS.InputBegan:Connect(function(i, p)
 		UIS.MouseIconEnabled = S.Cursor
 		UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		Notif(S.Cursor and "Cursor ON" or "Cursor OFF")
+	end
+	if i.KeyCode == Enum.KeyCode.N then
+		S.Perfect = not S.Perfect
+		Notif(S.Perfect and "Perfect" or "Normal")
 	end
 	if i.KeyCode == Enum.KeyCode.L then
 		S.Speed = not S.Speed
