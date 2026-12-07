@@ -1375,10 +1375,6 @@ UIS.InputBegan:Connect(function(i, p)
 		S.Perfect = not S.Perfect
 		Notif(S.Perfect and "Perfect" or "Normal")
 	end
-	if i.KeyCode == Enum.KeyCode.L then
-		S.Speed = not S.Speed
-		Notif(S.Speed and "Speed ON" or "Speed OFF")
-	end
 end)
 
 UIS.MouseIconEnabled = S.Cursor
