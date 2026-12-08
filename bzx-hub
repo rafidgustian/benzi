@@ -1810,10 +1810,6 @@ UIS.InputBegan:Connect(function(i, p)
 		UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		Notif(S.Cursor and "Cursor ON" or "Cursor OFF")
 	end
-	if i.KeyCode == Enum.KeyCode.N then
-		S.Perfect = not S.Perfect
-		Notif(S.Perfect and "Perfect" or "Normal")
-	end
 	if i.KeyCode == Enum.KeyCode.L then
 		S.Speed = not S.Speed
 		Notif(S.Speed and "Speed ON" or "Speed OFF")
