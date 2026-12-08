@@ -37,6 +37,7 @@ local S = {
 }
 
 local flying, flyBV, flyBG = false, nil, nil
+local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
 local lastParry = 0
 local ActiveK, ActiveS = {}, {}
@@ -44,6 +45,9 @@ local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
 local CirclePart = nil
+local OrigVis = {}
+local seenAnims = {}
+local CurrentBuild
 
 pcall(function()
 	if CoreGui:FindFirstChild("VD_Hub") then CoreGui.VD_Hub:Destroy() end
@@ -373,8 +377,15 @@ local function Toggle(name, def, cb)
 	bg.MouseButton1Click:Connect(toggle)
 end
 
+-- Slider: visual glides smoothly (lerp), value snaps to clean steps,
+-- heavy callbacks are throttled while dragging and flushed on release.
 local function Slider(name, min, max, def, cb, flt)
-	local f = Row(name, 58)
+	local f = Row(name, 62)
+	local range = max - min
+
+	local function fmt(v)
+		return flt and string.format("%.2f", v) or tostring(v)
+	end
 
 	local l = Instance.new("TextLabel")
 	l.Size = UDim2.new(0.6, 0, 0, 20)
@@ -391,7 +402,7 @@ local function Slider(name, min, max, def, cb, flt)
 	vl.Size = UDim2.new(0.35, 0, 0, 20)
 	vl.Position = UDim2.new(0.65, -14, 0, 8)
 	vl.BackgroundTransparency = 1
-	vl.Text = flt and string.format("%.2f", def) or tostring(def)
+	vl.Text = fmt(def)
 	vl.TextColor3 = T.SubText
 	vl.TextSize = 12
 	vl.Font = Enum.Font.GothamMedium
@@ -400,56 +411,123 @@ local function Slider(name, min, max, def, cb, flt)
 
 	local bg = Instance.new("Frame")
 	bg.Size = UDim2.new(1, -28, 0, 6)
-	bg.Position = UDim2.new(0, 14, 0, 38)
+	bg.Position = UDim2.new(0, 14, 0, 42)
 	bg.BackgroundColor3 = T.Track
 	bg.BorderSizePixel = 0
 	bg.Parent = f
 	Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
 
 	local fill = Instance.new("Frame")
-	local r = (def - min) / (max - min)
-	fill.Size = UDim2.new(r, 0, 1, 0)
 	fill.BackgroundColor3 = T.Accent
 	fill.BorderSizePixel = 0
 	fill.Parent = bg
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
 	local kn = Instance.new("Frame")
+	kn.AnchorPoint = Vector2.new(0.5, 0.5)
 	kn.Size = UDim2.new(0, 14, 0, 14)
-	kn.Position = UDim2.new(r, -7, 0.5, -7)
 	kn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	kn.BorderSizePixel = 0
+	kn.ZIndex = 3
 	kn.Parent = bg
 	Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
 
-	local sliding = false
-	local function upd(x)
-		local rr = math.clamp((x - bg.AbsolutePosition.X) / bg.AbsoluteSize.X, 0, 1)
-		fill.Size = UDim2.new(rr, 0, 1, 0)
-		kn.Position = UDim2.new(rr, -7, 0.5, -7)
-		local v = min + rr * (max - min)
-		if flt then v = math.floor(v * 100) / 100 else v = math.floor(v) end
-		vl.Text = flt and string.format("%.2f", v) or tostring(v)
-		if cb then cb(v) end
+	-- bigger invisible hit area so the slider is easy to grab
+	local hit = Instance.new("TextButton")
+	hit.Size = UDim2.new(1, -16, 0, 30)
+	hit.Position = UDim2.new(0, 8, 0, 30)
+	hit.BackgroundTransparency = 1
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BorderSizePixel = 0
+	hit.ZIndex = 5
+	hit.Parent = f
+
+	local cur = math.clamp((def - min) / range, 0, 1)
+	local tgt = cur
+	local lastVal = def
+	local lastCb = 0
+	local pending = false
+	local dragging = false
+	local moveConn, endConn
+
+	local function setVisual(r)
+		fill.Size = UDim2.new(r, 0, 1, 0)
+		kn.Position = UDim2.new(r, 0, 0.5, 0)
+	end
+	setVisual(cur)
+
+	local glide = RS.RenderStepped:Connect(function(dt)
+		if cur ~= tgt then
+			if math.abs(tgt - cur) < 0.0005 then
+				cur = tgt
+			else
+				cur = cur + (tgt - cur) * math.clamp(dt * 16, 0, 1)
+			end
+			setVisual(cur)
+		end
+	end)
+
+	local function flush()
+		if pending then
+			pending = false
+			lastCb = tick()
+			if cb then cb(lastVal) end
+		end
 	end
 
-	bg.InputBegan:Connect(function(i)
+	local function setFromX(x)
+		local rr = math.clamp((x - bg.AbsolutePosition.X) / math.max(bg.AbsoluteSize.X, 1), 0, 1)
+		local v = min + rr * range
+		if flt then v = math.floor(v * 100 + 0.5) / 100 else v = math.floor(v + 0.5) end
+		tgt = math.clamp((v - min) / range, 0, 1)
+		vl.Text = fmt(v)
+		if v ~= lastVal then
+			lastVal = v
+			pending = true
+			if tick() - lastCb >= 0.06 then flush() end
+		end
+	end
+
+	local function finish()
+		if not dragging then return end
+		dragging = false
+		Main.Draggable = true
+		if moveConn then moveConn:Disconnect() moveConn = nil end
+		if endConn then endConn:Disconnect() endConn = nil end
+		Tw(kn, 0.12, {Size = UDim2.new(0, 14, 0, 14)})
+		flush()
+	end
+
+	hit.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			sliding = true
+			dragging = true
 			Main.Draggable = false
-			upd(i.Position.X)
+			Tw(kn, 0.12, {Size = UDim2.new(0, 18, 0, 18)})
+			setFromX(i.Position.X)
+			moveConn = UIS.InputChanged:Connect(function(m)
+				if dragging and (m.UserInputType == Enum.UserInputType.MouseMovement or m.UserInputType == Enum.UserInputType.Touch) then
+					setFromX(m.Position.X)
+				end
+			end)
+			endConn = UIS.InputEnded:Connect(function(e)
+				if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then
+					finish()
+				end
+			end)
 		end
 	end)
-	UIS.InputChanged:Connect(function(i)
-		if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			upd(i.Position.X)
-		end
+
+	hit.MouseEnter:Connect(function()
+		if not dragging then Tw(kn, 0.12, {Size = UDim2.new(0, 16, 0, 16)}) end
 	end)
-	UIS.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			sliding = false
-			Main.Draggable = true
-		end
+	hit.MouseLeave:Connect(function()
+		if not dragging then Tw(kn, 0.12, {Size = UDim2.new(0, 14, 0, 14)}) end
+	end)
+
+	f.Destroying:Connect(function()
+		glide:Disconnect()
+		finish()
 	end)
 end
 
@@ -714,8 +792,8 @@ end
 local function BuildVisuals()
 	Clear()
 	Section("CHARACTER")
-	Toggle("Headless", S.Headless, function(v) S.Headless = v ApplyVis() end)
-	Toggle("Korblox", S.Korblox, function(v) S.Korblox = v ApplyVis() end)
+	Toggle("Headless", S.Headless, function(v) S.Headless = v ApplyVis(true) end)
+	Toggle("Korblox", S.Korblox, function(v) S.Korblox = v ApplyVis(true) end)
 
 	Section("CHAMS")
 	Toggle("Killer Chams", S.KillerChams, function(v) S.KillerChams = v if not v then ClearK() end end)
@@ -728,18 +806,10 @@ local function BuildVisuals()
 	ColorPicker("Red Light Color", S.RedLightCol, function(c) S.RedLightCol = c end)
 
 	Section("MOVEMENT")
-	Toggle("Speed Hack", S.Speed, function(v)
-		S.Speed = v
-		if not v then
-			local c = LP.Character
-			if c and c:FindFirstChildOfClass("Humanoid") then
-				c:FindFirstChildOfClass("Humanoid").WalkSpeed = 16
-			end
-		end
-	end)
-	Slider("Speed", 16, 500, S.SpeedVal, function(v) S.SpeedVal = v end)
+	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
+	Slider("Speed", 16, 120, S.SpeedVal, function(v) S.SpeedVal = v end)
 	Toggle("Fly", S.Fly, function(v) S.Fly = v if not v then StopFly() end end)
-	Slider("Fly Speed", 20, 200, S.FlySpeed, function(v) S.FlySpeed = v end)
+	Slider("Fly Speed", 20, 120, S.FlySpeed, function(v) S.FlySpeed = v end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
@@ -949,11 +1019,12 @@ local function Tab(txt, y, name, icon)
 	b.MouseButton1Click:Connect(function()
 		SearchBox.Text = ""
 		PageTitle.Text = txt
-		if name == "V" then BuildVisuals()
-		elseif name == "C" then BuildCamera()
-		elseif name == "P" then BuildPerf()
-		elseif name == "S" then BuildSkill()
-		elseif name == "G" then BuildConfig() end
+		if name == "V" then CurrentBuild = BuildVisuals
+		elseif name == "C" then CurrentBuild = BuildCamera
+		elseif name == "P" then CurrentBuild = BuildPerf
+		elseif name == "S" then CurrentBuild = BuildSkill
+		elseif name == "G" then CurrentBuild = BuildConfig end
+		CurrentBuild()
 		SetActiveTab(b)
 	end)
 	return b
@@ -1025,22 +1096,109 @@ function ApplyPerf()
 	end
 end
 
-function ApplyVis()
+-- ---------- Headless / Korblox ----------
+-- Originals are remembered so toggling OFF restores them, and the effect is
+-- re-enforced periodically in case the game resets the character appearance.
+local KORBLOX_R15 = {
+	RightUpperLeg = "902942096",
+	RightLowerLeg = "902942093",
+	RightFoot     = "902942089",
+}
+local KORBLOX_TEX = "902843398"
+
+local function Remember(inst, tag)
+	if not OrigVis[inst] then
+		local t = {tag = tag, Transparency = inst.Transparency}
+		if inst:IsA("MeshPart") then
+			t.MeshId = inst.MeshId
+			t.TextureID = inst.TextureID
+		end
+		OrigVis[inst] = t
+	end
+end
+
+local function RestoreVis(tag)
+	for inst, t in pairs(OrigVis) do
+		if t.tag == tag then
+			if inst.Parent then
+				pcall(function() inst.Transparency = t.Transparency end)
+				if t.MeshId then
+					pcall(function() inst.MeshId = t.MeshId end)
+					pcall(function() inst.TextureID = t.TextureID end)
+				end
+			end
+			OrigVis[inst] = nil
+		end
+	end
+end
+
+local function SetMesh(p, id, tex)
+	local ok = pcall(function()
+		p.MeshId = "rbxassetid://" .. id
+		p.TextureID = "rbxassetid://" .. tex
+	end)
+	if not ok and sethiddenproperty then
+		ok = pcall(function()
+			sethiddenproperty(p, "MeshId", "rbxassetid://" .. id)
+			sethiddenproperty(p, "TextureID", "rbxassetid://" .. tex)
+		end)
+	end
+	if ok and not tostring(p.MeshId):find(id, 1, true) then ok = false end
+	return ok
+end
+
+local function EnforceVis()
 	local c = LP.Character
-	if not c then return end
+	if not c then return 0 end
+	local found = 0
+
 	if S.Headless then
 		local h = c:FindFirstChild("Head")
 		if h then
-			h.Transparency = 1
-			local face = h:FindFirstChild("face") or h:FindFirstChildOfClass("Decal")
-			if face then face.Transparency = 1 end
+			Remember(h, "head")
+			if h.Transparency ~= 1 then h.Transparency = 1 end
+			for _, d in ipairs(h:GetChildren()) do
+				if d:IsA("Decal") then
+					Remember(d, "head")
+					if d.Transparency ~= 1 then d.Transparency = 1 end
+				end
+			end
 		end
 	end
+
 	if S.Korblox then
-		for _, n in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot"}) do
-			local p = c:FindFirstChild(n)
-			if p then p.Transparency = 1 end
+		-- R15: swap the right leg for the Korblox skeleton mesh
+		for partName, meshId in pairs(KORBLOX_R15) do
+			local p = c:FindFirstChild(partName)
+			if p and p:IsA("MeshPart") then
+				found = found + 1
+				Remember(p, "leg")
+				if not tostring(p.MeshId):find(meshId, 1, true) then
+					if not SetMesh(p, meshId, KORBLOX_TEX) then
+						-- mesh swap not allowed by executor: fall back to hiding the right leg
+						p.Transparency = 1
+					end
+				end
+			end
 		end
+		-- R6: only the right leg exists, hide it
+		local r6 = c:FindFirstChild("Right Leg")
+		if r6 and r6:IsA("BasePart") then
+			found = found + 1
+			Remember(r6, "leg")
+			if r6.Transparency ~= 1 then r6.Transparency = 1 end
+		end
+	end
+	return found
+end
+
+function ApplyVis(verbose)
+	if not S.Headless then RestoreVis("head") end
+	if not S.Korblox then RestoreVis("leg") end
+	if not LP.Character then return end
+	local found = EnforceVis()
+	if verbose and S.Korblox and found == 0 then
+		Notif("Korblox: kaki tidak ketemu")
 	end
 end
 
@@ -1080,6 +1238,7 @@ function StartFly()
 	local hum = c:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum then return end
 	flying = true
+	flyVel = Vector3.zero
 	hum.PlatformStand = true
 	flyBV = Instance.new("BodyVelocity")
 	flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
@@ -1093,6 +1252,7 @@ end
 
 function StopFly()
 	flying = false
+	flyVel = Vector3.zero
 	if flyBV then flyBV:Destroy() flyBV = nil end
 	if flyBG then flyBG:Destroy() flyBG = nil end
 	local c = LP.Character
@@ -1132,7 +1292,172 @@ local function UpdateCircle()
 	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.98, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
--- Auto Parry (Agresif)
+-- ---------- Config (Save / Load / Delete) ----------
+local function CleanName(n)
+	n = tostring(n or "")
+	n = (n:gsub("[^%w_%- ]", ""))
+	n = (n:gsub("^%s+", ""))
+	n = (n:gsub("%s+$", ""))
+	if n == "" then n = "default" end
+	return n
+end
+
+local function CfgPath(name)
+	return ConfigFolder .. "/" .. name .. ".json"
+end
+
+local function EnsureFolder()
+	return pcall(function()
+		if not isfolder(ConfigFolder) then makefolder(ConfigFolder) end
+	end)
+end
+
+local function ApplyAll()
+	ApplyVis()
+	ApplyPerf()
+	if not S.KillerChams then ClearK() end
+	if not S.SurvivorChams then ClearS() end
+	if not S.Fly and flying then StopFly() end
+	UIS.MouseIconEnabled = S.Cursor
+	UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
+	Spec.Visible = S.Spectator
+end
+
+function Save(name)
+	name = CleanName(name)
+	if not EnsureFolder() then
+		Notif("File API tidak ada")
+		return
+	end
+	local data = {}
+	for k, v in pairs(S) do
+		if k ~= "Panel" then
+			local tv = typeof(v)
+			if tv == "boolean" or tv == "number" or tv == "string" then
+				data[k] = v
+			elseif tv == "Color3" then
+				data[k] = {__c3 = true, r = v.R, g = v.G, b = v.B}
+			end
+		end
+	end
+	local ok, err = pcall(function()
+		writefile(CfgPath(name), HttpService:JSONEncode(data))
+	end)
+	if ok then
+		Notif("Saved: " .. name)
+	else
+		warn("[BZX] Save error:", err)
+		Notif("Gagal save")
+	end
+end
+
+function Load(name)
+	name = CleanName(name)
+	local ok, raw = pcall(function() return readfile(CfgPath(name)) end)
+	if not ok or type(raw) ~= "string" then
+		Notif("Config tidak ada")
+		return
+	end
+	local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok2 or type(data) ~= "table" then
+		Notif("Config rusak")
+		return
+	end
+	for k, v in pairs(data) do
+		if k ~= "Panel" and S[k] ~= nil then
+			if type(v) == "table" and v.__c3 and typeof(S[k]) == "Color3" then
+				S[k] = Color3.new(v.r or 0, v.g or 0, v.b or 0)
+			elseif type(v) == typeof(S[k]) then
+				S[k] = v
+			end
+		end
+	end
+	ApplyAll()
+	-- refresh the visible tab so toggles / sliders show the loaded values
+	if CurrentBuild and CurrentBuild ~= BuildConfig then CurrentBuild() end
+	Notif("Loaded: " .. name)
+end
+
+function Del(name)
+	name = CleanName(name)
+	local ok = pcall(function() delfile(CfgPath(name)) end)
+	Notif(ok and ("Deleted: " .. name) or "Gagal delete")
+end
+
+-- ---------- Auto Parry ----------
+local parryKeywords = {"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop", "melee", "cleave", "hit", "m1"}
+local parryIgnore = {"walk", "run", "idle", "jump", "fall", "climb", "vault", "sprint", "crouch", "carry", "hook",
+	"stun", "react", "flinch", "hurt", "death", "dead", "pallet", "heal", "repair", "generator", "pickup", "emote", "dance"}
+
+local function IsKillerPlayer(plr)
+	local fullName = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
+	if fullName:find("killer") then return true end
+	if plr.Team and tostring(plr.Team.Name):lower():find("killer") then return true end
+	return false
+end
+
+local function IsAttackTrack(track, loose)
+	local n = track.Name:lower()
+	for _, w in ipairs(parryIgnore) do
+		if n:find(w, 1, true) then return false end
+	end
+	for _, w in ipairs(parryKeywords) do
+		if n:find(w, 1, true) then return true end
+	end
+	-- fallback for unknown animation names (only at high sensitivity):
+	-- short, non-looping action animation
+	if loose and not track.Looped and track.Length > 0 and track.Length < 2.5 then
+		local p = track.Priority
+		if p ~= Enum.AnimationPriority.Core and p ~= Enum.AnimationPriority.Idle and p ~= Enum.AnimationPriority.Movement then
+			return true
+		end
+	end
+	return false
+end
+
+local function FindDagger()
+	local char = LP.Character
+	local bp = LP:FindFirstChildOfClass("Backpack")
+	for _, container in ipairs({char, bp}) do
+		if container then
+			for _, t in ipairs(container:GetChildren()) do
+				if t:IsA("Tool") and t.Name:lower():find("dagger", 1, true) then
+					return t
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function UseDagger()
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return false end
+	local tool = FindDagger()
+	if not tool then return false end
+
+	local wasEquipped = (tool.Parent == char)
+	if not wasEquipped then
+		pcall(function() hum:EquipTool(tool) end)
+	end
+
+	task.spawn(function()
+		task.wait(wasEquipped and 0.01 or 0.07)
+		pcall(function() tool:Activate() end)
+		-- simulated click only when the panel is hidden, so it can't hit the menu
+		if not Main.Visible then
+			pcall(function()
+				local vp = Cam.ViewportSize
+				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, true, game, 0)
+				task.wait(0.02)
+				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, false, game, 0)
+			end)
+		end
+	end)
+	return true
+end
+
 local function TryAutoParry()
 	if not S.AutoParry then return end
 	if tick() - lastParry < 0.8 then return end
@@ -1140,6 +1465,11 @@ local function TryAutoParry()
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
+
+	local sens = S.ParrySens
+	local maxDist = 8 + sens * 1.2
+	local minDot = 0.75 - sens * 0.04
+	local loose = sens >= 7
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
@@ -1151,41 +1481,48 @@ local function TryAutoParry()
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not hrp or not hum or hum.Health <= 0 then continue end
 
-		-- Deteksi Killer
-		local isKiller = false
-		local fullName = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
-		if fullName:find("killer") then isKiller = true end
-		if plr.Team and tostring(plr.Team.Name):lower():find("killer") then isKiller = true end
-		if not isKiller then continue end
+		if not IsKillerPlayer(plr) then continue end
 
-		local dist = (hrp.Position - myHRP.Position).Magnitude
-		if dist > 12 then continue end
+		local offset = myHRP.Position - hrp.Position
+		local dist = offset.Magnitude
+		if dist > maxDist then continue end
 
-		local look = hrp.CFrame.LookVector
-		local toMe = (myHRP.Position - hrp.Position).Unit
-		local dot = look:Dot(toMe)
+		-- is the killer facing my character?
+		local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+		local flatToMe = Vector3.new(offset.X, 0, offset.Z)
+		if flatLook.Magnitude < 0.01 or flatToMe.Magnitude < 0.01 then continue end
+		local dot = flatLook.Unit:Dot(flatToMe.Unit)
+		if dot < minDot then continue end
 
-		if dot < 0.3 then continue end
-
-		-- DEBUG: Print semua animasi yang sedang diputar killer
+		local tracks = {}
 		pcall(function()
-			local anims = {}
-			for _, track in pairs(hum:GetPlayingAnimationTracks()) do
-				table.insert(anims, track.Name)
-			end
-
-			if #anims > 0 then
-				print("========== KILLER ANIMATIONS ==========")
-				print("Distance:", math.floor(dist * 10) / 10)
-				print("Looking at you (dot):", math.floor(dot * 100) / 100)
-				for i, name in ipairs(anims) do
-					print(i, "→", name)
-				end
-				print("=====================================")
-			end
+			local animator = hum:FindFirstChildOfClass("Animator")
+			tracks = animator and animator:GetPlayingAnimationTracks() or hum:GetPlayingAnimationTracks()
 		end)
 
-		-- Sementara jangan parry dulu, kita cuma mau lihat nama animasinya
+		local swinging = false
+		for _, track in ipairs(tracks) do
+			-- log each new killer animation name once (to tune the keyword list)
+			if not seenAnims[track.Name] then
+				seenAnims[track.Name] = true
+				print("[BZX Parry] animasi killer:", track.Name, "| len", math.floor(track.Length * 100) / 100,
+					"| looped", track.Looped, "| priority", tostring(track.Priority))
+			end
+			if track.IsPlaying and IsAttackTrack(track, loose) then
+				-- only react during the first part of the swing
+				if track.Length <= 0 or track.TimePosition <= track.Length * 0.7 then
+					swinging = true
+					break
+				end
+			end
+		end
+
+		if swinging then
+			if UseDagger() then
+				lastParry = tick()
+			end
+			return
+		end
 	end
 end
 
@@ -1216,33 +1553,6 @@ RS.RenderStepped:Connect(function()
 		end
 	else
 		lastCamCF = nil
-	end
-
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if S.Speed and hum then
-		hum.WalkSpeed = S.SpeedVal
-	end
-
-	if S.Fly then
-		if not flying then StartFly() end
-		if char and flyBV and flyBG then
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if hrp then
-				local cf = Cam.CFrame
-				local m = Vector3.zero
-				if UIS:IsKeyDown(Enum.KeyCode.W) then m = m + cf.LookVector end
-				if UIS:IsKeyDown(Enum.KeyCode.S) then m = m - cf.LookVector end
-				if UIS:IsKeyDown(Enum.KeyCode.A) then m = m - cf.RightVector end
-				if UIS:IsKeyDown(Enum.KeyCode.D) then m = m + cf.RightVector end
-				if UIS:IsKeyDown(Enum.KeyCode.Space) then m = m + Vector3.new(0,1,0) end
-				if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then m = m - Vector3.new(0,1,0) end
-				flyBV.Velocity = m.Magnitude > 0 and m.Unit * S.FlySpeed or Vector3.zero
-				flyBG.CFrame = cf
-			end
-		end
-	else
-		if flying then StopFly() end
 	end
 
 	if S.KillerChams or S.SurvivorChams then
@@ -1330,26 +1640,155 @@ RS.RenderStepped:Connect(function()
 	TryAutoParry()
 end)
 
+-- ---------- Speed + Fly (physics step) ----------
+-- WalkSpeed is left untouched (the game's own value stays valid). Extra speed is
+-- added as small per-frame position steps along the humanoid's move direction,
+-- with a wall check so you don't get pushed into geometry. Fly velocity is
+-- smoothed (no sudden jumps) and the body stays upright.
+local speedParams = RaycastParams.new()
+speedParams.FilterType = Enum.RaycastFilterType.Exclude
+
+RS.Heartbeat:Connect(function(dt)
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if S.Fly then
+		if not flying then StartFly() end
+		if hum and hrp and flyBV and flyBG then
+			local cf = Cam.CFrame
+			local m = Vector3.zero
+			if UIS:IsKeyDown(Enum.KeyCode.W) then m = m + cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.S) then m = m - cf.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.A) then m = m - cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.D) then m = m + cf.RightVector end
+			if UIS:IsKeyDown(Enum.KeyCode.Space) then m = m + Vector3.new(0, 1, 0) end
+			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then m = m - Vector3.new(0, 1, 0) end
+
+			-- joystick / gamepad support
+			local md = hum.MoveDirection
+			if m.Magnitude == 0 and md.Magnitude > 0.05 then
+				local lm = cf:VectorToObjectSpace(md)
+				m = cf.LookVector * (-lm.Z) + cf.RightVector * lm.X
+			end
+
+			local target = m.Magnitude > 0 and m.Unit * S.FlySpeed or Vector3.zero
+			flyVel = flyVel:Lerp(target, math.clamp(dt * 10, 0, 1))
+			flyBV.Velocity = flyVel
+
+			local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+			if flat.Magnitude > 0.01 then
+				flyBG.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit)
+			end
+		end
+	else
+		if flying then StopFly() end
+	end
+
+	if S.Speed and not S.Fly and hum and hrp and hum.Health > 0 and not hum.PlatformStand and not hum.Sit then
+		local dir = hum.MoveDirection
+		if dir.Magnitude > 0.1 and hum.WalkSpeed >= 4 then
+			local extra = S.SpeedVal - hum.WalkSpeed
+			if extra > 0 then
+				local step = extra * dt
+				speedParams.FilterDescendantsInstances = {char}
+				local hit = workspace:Raycast(hrp.Position, dir.Unit * (step + 2), speedParams)
+				if not hit then
+					hrp.CFrame = hrp.CFrame + dir.Unit * step
+				end
+			end
+		end
+	end
+end)
+
+-- ---------- Spectator detection ----------
+-- Roblox does not replicate whose camera follows whom, so this reads whatever
+-- the game exposes (attributes / value objects with "spectat", "watching",
+-- "observ" in the name). If a key points at a target, only players targeting
+-- YOU are counted. Every key found is printed once to the console.
+local SpecSeen = {}
+
+local function SpecKey(k)
+	k = tostring(k):lower()
+	return k:find("spectat", 1, true) or k:find("watching", 1, true) or k:find("observ", 1, true)
+end
+
+local function RefersToMe(v)
+	local tv = typeof(v)
+	if tv == "Instance" then
+		if v == LP then return true end
+		local ch = LP.Character
+		return ch ~= nil and (v == ch or v:IsDescendantOf(ch))
+	elseif tv == "string" then
+		return v == LP.Name or v == LP.DisplayName or v == tostring(LP.UserId)
+	elseif tv == "number" then
+		return v == LP.UserId
+	end
+	return false
+end
+
+local function SpecSource(p, key, val, res)
+	if not SpecKey(key) then return end
+	local id = p.Name .. "." .. tostring(key)
+	if not SpecSeen[id] then
+		SpecSeen[id] = true
+		print("[BZX Spectator]", id, "=", val)
+	end
+	if typeof(val) == "boolean" then
+		if val then res.state = true end
+	else
+		res.hasTarget = true
+		if RefersToMe(val) then res.me = true end
+	end
+end
+
+local function ReadSpectate(p)
+	local res = {state = false, hasTarget = false, me = false}
+	if p.Team and tostring(p.Team.Name):lower():find("spectat", 1, true) then res.state = true end
+	for k, v in pairs(p:GetAttributes()) do SpecSource(p, k, v, res) end
+	for _, ch in ipairs(p:GetChildren()) do
+		if ch:IsA("ValueBase") then SpecSource(p, ch.Name, ch.Value, res) end
+	end
+	local c = p.Character
+	if c then
+		for k, v in pairs(c:GetAttributes()) do SpecSource(p, k, v, res) end
+	end
+	return res
+end
+
 task.spawn(function()
 	while true do
 		if S.Spectator then
-			local cnt = 0
+			local meCount, stateCount, anyTarget = 0, 0, false
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= LP then
-					local isSpec = false
-					if p.Team and p.Team.Name == "Spectator" then isSpec = true end
-					if p:GetAttribute("Spectating") == true or p:GetAttribute("IsSpectating") == true then
-						isSpec = true
+					local ok, r = pcall(ReadSpectate, p)
+					if ok then
+						if r.me then meCount = meCount + 1 end
+						if r.state then stateCount = stateCount + 1 end
+						if r.hasTarget then anyTarget = true end
 					end
-					if isSpec then cnt = cnt + 1 end
 				end
 			end
+			-- game exposes a target -> count only players watching me;
+			-- otherwise fall back to players in a spectating state
+			local cnt = anyTarget and meCount or stateCount
 			SpecLabel.Text = "Spectators: " .. cnt
 			SpecLabel.Visible = true
 		else
 			SpecLabel.Visible = false
 		end
 		task.wait(0.8)
+	end
+end)
+
+-- keep Headless / Korblox applied even if the game resets the avatar
+task.spawn(function()
+	while true do
+		if S.Headless or S.Korblox then
+			pcall(EnforceVis)
+		end
+		task.wait(0.4)
 	end
 end)
 
@@ -1375,9 +1814,14 @@ UIS.InputBegan:Connect(function(i, p)
 		S.Perfect = not S.Perfect
 		Notif(S.Perfect and "Perfect" or "Normal")
 	end
+	if i.KeyCode == Enum.KeyCode.L then
+		S.Speed = not S.Speed
+		Notif(S.Speed and "Speed ON" or "Speed OFF")
+	end
 end)
 
 UIS.MouseIconEnabled = S.Cursor
 UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 Cam.FieldOfView = 70
+CurrentBuild = BuildVisuals
 BuildVisuals()
