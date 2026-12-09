@@ -1131,22 +1131,12 @@ function ApplyPerf()
 	end
 end
 
--- ---------- Headless / Korblox ----------
--- Official Korblox Deathspeaker Right Leg catalog id + classic R15 mesh ids.
--- Method order: HumanoidDescription → MeshId swap → welded overlay mesh
--- so the leg never just vanishes when MeshId is locked by the game/executor.
-local KORBLOX_LEG_ASSET = 139607718
-local KORBLOX_R15 = {
-	RightUpperLeg = "902942096",
-	RightLowerLeg = "902942093",
-	RightFoot     = "902942089",
-}
-local KORBLOX_TEX = "902843398"
-local KORBLOX_MESH_IDS = {
-	["902942096"] = true,
-	["902942093"] = true,
-	["902942089"] = true,
-}
+-- ---------- Headless / Korblox (R6 only) ----------
+-- R6: modify SpecialMesh on "Right Leg" in-place. No floating overlay.
+-- Mesh 101851696 + texture 101851254 = classic full Korblox leg shape.
+local KORBLOX_R6_MESH = "101851696"
+local KORBLOX_R6_TEX  = "101851254"
+local OrigLegMesh = nil -- {MeshId, TextureId, MeshType, Scale}
 
 local function Remember(inst, tag)
 	if not OrigVis[inst] then
@@ -1163,7 +1153,12 @@ local function RestoreVis(tag)
 	for inst, t in pairs(OrigVis) do
 		if t.tag == tag then
 			if inst.Parent then
-				pcall(function() inst.Transparency = t.Transparency end)
+				pcall(function()
+					inst.Transparency = t.Transparency
+					if inst:IsA("BasePart") then
+						inst.LocalTransparencyModifier = 0
+					end
+				end)
 				if t.MeshId then
 					pcall(function() inst.MeshId = t.MeshId end)
 					pcall(function() inst.TextureID = t.TextureID end)
@@ -1180,109 +1175,84 @@ local function ClearKorbloxOverlay()
 		KorbloxOverlay = nil
 	end
 	korbloxBone = nil
+	-- restore original SpecialMesh on Right Leg if we saved it
+	local c = LP.Character
+	local leg = c and c:FindFirstChild("Right Leg")
+	if leg and OrigLegMesh then
+		local sm = leg:FindFirstChildOfClass("SpecialMesh")
+		if sm then
+			pcall(function()
+				sm.MeshId = OrigLegMesh.MeshId
+				sm.TextureId = OrigLegMesh.TextureId
+				sm.MeshType = OrigLegMesh.MeshType
+				sm.Scale = OrigLegMesh.Scale
+			end)
+		end
+		leg.Transparency = 0
+		leg.LocalTransparencyModifier = 0
+	end
+	OrigLegMesh = nil
+	-- remove any CharacterMesh we added
+	if c then
+		for _, ch in ipairs(c:GetChildren()) do
+			if ch:IsA("CharacterMesh") and ch.Name == "BZX_KorbloxCM" then
+				ch:Destroy()
+			end
+		end
+	end
 end
 
-local function SetMesh(p, id, tex)
-	local asset = "rbxassetid://" .. id
-	local texAsset = "rbxassetid://" .. tex
+local function IsR6(c)
+	return c:FindFirstChild("Right Leg") ~= nil and c:FindFirstChild("RightUpperLeg") == nil
+end
+
+local function EnforceKorbloxR6(c)
+	local leg = c:FindFirstChild("Right Leg")
+	if not leg or not leg:IsA("BasePart") then return false end
+
+	-- 1) Prefer editing the leg's own SpecialMesh (stays attached, correct size)
+	local sm = leg:FindFirstChildOfClass("SpecialMesh")
+	if not sm then
+		sm = Instance.new("SpecialMesh")
+		sm.Parent = leg
+	end
+
+	if not OrigLegMesh then
+		OrigLegMesh = {
+			MeshId = sm.MeshId,
+			TextureId = sm.TextureId,
+			MeshType = sm.MeshType,
+			Scale = sm.Scale,
+		}
+	end
+
 	local ok = pcall(function()
-		p.MeshId = asset
-		if tex and tex ~= "" then
-			p.TextureID = texAsset
-		end
+		sm.MeshType = Enum.MeshType.FileMesh
+		sm.MeshId = "rbxassetid://" .. KORBLOX_R6_MESH
+		sm.TextureId = "rbxassetid://" .. KORBLOX_R6_TEX
+		sm.Scale = Vector3.new(1, 1, 1)
 	end)
-	if not ok and sethiddenproperty then
-		ok = pcall(function()
-			sethiddenproperty(p, "MeshId", asset)
-			if tex and tex ~= "" then
-				sethiddenproperty(p, "TextureID", texAsset)
-			end
-		end)
-	end
-	-- verify it actually stuck
-	if ok then
-		local mid = tostring(p.MeshId)
-		if not mid:find(id, 1, true) then
-			ok = false
-		end
-	end
-	return ok
-end
 
-local function TryDescriptionKorblox(c, enable)
-	local hum = c:FindFirstChildOfClass("Humanoid")
-	if not hum then return false end
-	local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
-	if not ok or not desc then return false end
-
-	if enable then
-		if OrigRightLegDesc == nil then
-			OrigRightLegDesc = desc.RightLeg
-		end
-		desc.RightLeg = KORBLOX_LEG_ASSET
-	else
-		if OrigRightLegDesc ~= nil then
-			desc.RightLeg = OrigRightLegDesc
-		else
-			desc.RightLeg = 0
-		end
+	if ok and tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) then
+		leg.Transparency = 0
+		leg.LocalTransparencyModifier = 0
+		return true
 	end
 
-	local applied = pcall(function()
-		hum:ApplyDescription(desc)
-	end)
-	return applied
-end
-
--- Overlay follows the leg bone every frame (stable, no float).
-local function BuildOverlayKorblox(c)
-	ClearKorbloxOverlay()
-	korbloxBone = nil
-
-	local target = c:FindFirstChild("RightUpperLeg") or c:FindFirstChild("Right Leg")
-	if not target or not target:IsA("BasePart") then return false end
-	korbloxBone = target
-	korbloxOffset = (target.Name == "Right Leg") and CFrame.new(0, 0.25, 0) or CFrame.new(0, -0.2, 0)
-
-	local part = Instance.new("Part")
-	part.Name = "BZX_KorbloxLeg"
-	part.Size = Vector3.new(1, 1, 1)
-	part.CanCollide = false
-	part.Massless = true
-	part.Anchored = true
-	part.CastShadow = true
-	part.Transparency = 0
-	part.Color = Color3.fromRGB(40, 50, 70)
-	part.Material = Enum.Material.SmoothPlastic
-	part.CFrame = target.CFrame * korbloxOffset
-	part.Parent = c
-
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.FileMesh
-	mesh.MeshId = "rbxassetid://902942093"
-	mesh.TextureId = "rbxassetid://" .. KORBLOX_TEX
-	mesh.Scale = Vector3.new(1, 1, 1)
-	mesh.Parent = part
-
-	KorbloxOverlay = part
+	-- 2) CharacterMesh fallback (R6 body-part mesh layer)
+	local existing = c:FindFirstChild("BZX_KorbloxCM")
+	if not existing then
+		local cm = Instance.new("CharacterMesh")
+		cm.Name = "BZX_KorbloxCM"
+		cm.BodyPart = Enum.BodyPart.RightLeg
+		cm.MeshId = tonumber(KORBLOX_R6_MESH) or 0
+		pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_R6_TEX) or 0 end)
+		cm.Parent = c
+	end
+	-- hide default leg block so CharacterMesh shows
+	leg.Transparency = 1
+	leg.LocalTransparencyModifier = 1
 	return true
-end
-
-local function HideRightLeg(c)
-	for _, name in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg"}) do
-		local p = c:FindFirstChild(name)
-		if p and p:IsA("BasePart") then
-			Remember(p, "leg")
-			p.Transparency = 1
-			p.LocalTransparencyModifier = 1
-			for _, d in ipairs(p:GetDescendants()) do
-				if d:IsA("Decal") or d:IsA("Texture") then
-					Remember(d, "leg")
-					d.Transparency = 1
-				end
-			end
-		end
-	end
 end
 
 local function EnforceVis()
@@ -1306,38 +1276,13 @@ local function EnforceVis()
 	end
 
 	if S.Korblox then
-		found = 1
-		-- Prefer live MeshId swap (cleanest when executor allows it)
-		local meshOk = 0
-		for partName, meshId in pairs(KORBLOX_R15) do
-			local p = c:FindFirstChild(partName)
-			if p and p:IsA("MeshPart") then
-				if not tostring(p.MeshId):find(meshId, 1, true) then
-					if SetMesh(p, meshId, KORBLOX_TEX) then
-						meshOk = meshOk + 1
-					end
-				else
-					meshOk = meshOk + 1
-				end
+		if IsR6(c) then
+			if EnforceKorbloxR6(c) then
+				found = 1
 			end
-		end
-
-		if meshOk >= 2 then
-			-- classic look: keep upper visible with korblox mesh, hide lower+foot
-			local ru = c:FindFirstChild("RightUpperLeg")
-			local rl = c:FindFirstChild("RightLowerLeg")
-			local rf = c:FindFirstChild("RightFoot")
-			if ru then ru.Transparency = 0; ru.LocalTransparencyModifier = 0 end
-			if rl then rl.Transparency = 1; rl.LocalTransparencyModifier = 1 end
-			if rf then rf.Transparency = 1; rf.LocalTransparencyModifier = 1 end
-			ClearKorbloxOverlay()
-			korbloxBone = nil
 		else
-			-- MeshId locked → hide real leg + overlay mesh locked to bone
-			HideRightLeg(c)
-			if not KorbloxOverlay or not KorbloxOverlay.Parent then
-				BuildOverlayKorblox(c)
-			end
+			-- R15 not supported in this build
+			found = 0
 		end
 	end
 	return found
@@ -1353,26 +1298,19 @@ function ApplyVis(verbose)
 	if not S.Korblox then
 		RestoreVis("leg")
 		ClearKorbloxOverlay()
-		local c = LP.Character
-		if c then
-			for _, name in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg"}) do
-				local p = c:FindFirstChild(name)
-				if p and p:IsA("BasePart") then
-					p.LocalTransparencyModifier = 0
-				end
-			end
-			if OrigRightLegDesc ~= nil then
-				TryDescriptionKorblox(c, false)
-				OrigRightLegDesc = nil
-			end
-		end
 	end
 	if not LP.Character then return end
 	local found = EnforceVis()
-	if verbose and S.Korblox and found == 0 then
-		Notif("Korblox: kaki tidak ketemu")
-	elseif verbose and S.Korblox then
-		Notif("Korblox ON")
+	if verbose then
+		if S.Korblox then
+			if not IsR6(LP.Character) then
+				Notif("Korblox: R6 only")
+			elseif found == 0 then
+				Notif("Korblox: gagal")
+			else
+				Notif("Korblox ON (R6)")
+			end
+		end
 	end
 end
 
@@ -1779,19 +1717,11 @@ end)
 
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
-	-- Korblox overlay hard-locked to leg bone (prevents floating)
-	if S.Korblox and KorbloxOverlay and KorbloxOverlay.Parent and korbloxBone and korbloxBone.Parent then
-		KorbloxOverlay.CFrame = korbloxBone.CFrame * korbloxOffset
-		-- keep original leg invisible every frame (game may reset transparency)
+	-- R6 Korblox: re-apply mesh every frame in case the game resets SpecialMesh
+	if S.Korblox then
 		local ch = LP.Character
-		if ch then
-			for _, name in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg"}) do
-				local p = ch:FindFirstChild(name)
-				if p and p:IsA("BasePart") then
-					p.Transparency = 1
-					p.LocalTransparencyModifier = 1
-				end
-			end
+		if ch and IsR6(ch) then
+			pcall(EnforceKorbloxR6, ch)
 		end
 	end
 
@@ -1967,227 +1897,84 @@ RS.Heartbeat:Connect(function(dt)
 	end
 end)
 
--- ---------- Spectator detection (accurate count) ----------
--- ONLY counts players whose spectate target is YOU (in-match watchers).
--- Lobby players are never counted, even if they have no character or sit on a Lobby team.
-local SpecSeen = {}
-
-local function isTargetKey(k)
-	k = tostring(k):lower()
-	-- keys that hold WHO they are watching (Instance / name / userid)
-	return k:find("spectat", 1, true)
-		or k:find("watching", 1, true)
-		or k:find("observ", 1, true)
-		or k:find("viewtarget", 1, true)
-		or k:find("spectarget", 1, true)
-		or k:find("camtarget", 1, true)
-		or k:find("follow", 1, true)
-		or k == "target"
-		or k == "subject"
-		or k == "camera"
-		or k == "cam"
+-- ---------- Spectator detection ----------
+-- Violence District does NOT replicate who is spectating whom (no attributes).
+-- Best-effort count of players currently in spectator state during your match:
+--   • no character / dead humanoid
+--   • team name contains Spectator
+--   • GUI text on your client that shows a spectator number
+-- Lobby-only players are skipped when team name looks like Lobby/Menu/Queue.
+local function teamIsLobby(p)
+	if not p.Team then return false end
+	local tn = tostring(p.Team.Name):lower()
+	return tn:find("lobby", 1, true) or tn:find("menu", 1, true) or tn:find("queue", 1, true)
 end
 
-local function isBoolSpectateKey(k)
-	k = tostring(k):lower()
-	return k == "isspectating"
-		or k == "spectating"
-		or k == "inspecate"
-		or k == "inspec"
-		or k == "iswatching"
-		or k == "watching"
-		or k:find("isspectat", 1, true)
+local function teamIsSpectator(p)
+	if not p.Team then return false end
+	local tn = tostring(p.Team.Name):lower()
+	return tn:find("spectat", 1, true) or tn:find("dead", 1, true) or tn:find("ghost", 1, true)
 end
 
-local function RefersToMe(v)
-	local tv = typeof(v)
-	if tv == "Instance" then
-		if v == LP then return true end
-		local ch = LP.Character
-		if ch and (v == ch or v:IsDescendantOf(ch)) then return true end
-		if v:IsA("Player") and v == LP then return true end
-		return false
-	elseif tv == "string" then
-		local s = v:lower()
-		if s == "" or s == "nil" or s == "none" or s == "null" then return false end
-		return s == LP.Name:lower()
-			or s == (LP.DisplayName or ""):lower()
-			or s == tostring(LP.UserId)
-	elseif tv == "number" then
-		return v == LP.UserId and v ~= 0
-	end
-	return false
-end
-
-local function deepScanTarget(inst, depth)
-	if depth > 4 or not inst then return false end
-	-- attributes
-	local okA, attrs = pcall(function() return inst:GetAttributes() end)
-	if okA and attrs then
-		for k, v in pairs(attrs) do
-			if isTargetKey(k) and RefersToMe(v) then return true end
-		end
-	end
-	-- value children
-	for _, ch in ipairs(inst:GetChildren()) do
-		if ch:IsA("ValueBase") or ch:IsA("ObjectValue") then
-			if isTargetKey(ch.Name) and RefersToMe(ch.Value) then return true end
-		elseif ch:IsA("Folder") or ch:IsA("Configuration") or ch:IsA("Model") then
-			if deepScanTarget(ch, depth + 1) then return true end
-		end
-	end
-	return false
-end
-
--- true if this player is actively watching LocalPlayer
-local function IsWatchingMe(p)
+local function isSpectatingState(p)
 	if p == LP then return false end
+	if teamIsLobby(p) then return false end
+	if teamIsSpectator(p) then return true end
 
-	-- explicit target → always counts
-	if deepScanTarget(p, 0) then return true end
-	if p.Character and deepScanTarget(p.Character, 0) then return true end
+	local c = p.Character
+	if not c then return true end -- no character outside lobby = spectating
 
-	local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-	if hum and deepScanTarget(hum, 0) then return true end
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health <= 0 then return true end
 
+	-- some games keep a ghost character with very low walkspeed / platform stand
+	if hum and (hum.PlatformStand or hum.Sit) and hum.WalkSpeed < 1 and hum.Health > 0 then
+		return true
+	end
 	return false
 end
 
--- Game may replicate a spectator count / list onto LocalPlayer or ReplicatedStorage
-local function CountFromGameState()
-	-- 1) numeric attribute on LocalPlayer
-	for _, key in ipairs({
-		"Spectators", "SpectatorCount", "SpectatorAmount", "Watchers",
-		"ViewerCount", "SpectatingCount", "NumSpectators", "SpecCount",
-	}) do
-		local v = LP:GetAttribute(key)
-		if type(v) == "number" and v >= 0 then return math.floor(v) end
-		local obj = LP:FindFirstChild(key)
-		if obj and obj:IsA("ValueBase") and type(obj.Value) == "number" then
-			return math.floor(obj.Value)
-		end
-	end
-
-	-- 2) ReplicatedStorage folders
-	local RS_svc = game:GetService("ReplicatedStorage")
-	for _, name in ipairs({"Spectators", "SpectatorList", "Watchers", "Match", "Game", "Round", "Status"}) do
-		local f = RS_svc:FindFirstChild(name)
-		if f then
-			-- folder of player refs watching us
-			local n = 0
-			local foundList = false
-			for _, ch in ipairs(f:GetChildren()) do
-				if ch:IsA("ObjectValue") and RefersToMe(ch.Value) then
-					n = n + 1
-					foundList = true
-				elseif ch:IsA("ObjectValue") and typeof(ch.Value) == "Instance" and ch.Value:IsA("Player") then
-					-- list of spectators (values are the spectator players)
-					if isTargetKey(ch.Name) or name:lower():find("spec") then
-						foundList = true
-						n = n + 1
-					end
-				elseif ch:IsA("ValueBase") and isTargetKey(ch.Name) and type(ch.Value) == "number" then
-					return math.floor(ch.Value)
-				end
-			end
-			if foundList then return n end
-			local attr = f:GetAttribute("Count") or f:GetAttribute("Spectators") or f:GetAttribute("SpectatorCount")
-			if type(attr) == "number" then return math.floor(attr) end
-		end
-	end
-
-	-- 3) Local GUI text "Spectating" / spectator list panels
+local function countFromGui()
 	local pg = LP:FindFirstChild("PlayerGui")
-	if pg then
-		for _, gui in ipairs(pg:GetDescendants()) do
-			if gui:IsA("TextLabel") or gui:IsA("TextButton") then
-				local t = (gui.Text or ""):lower()
-				-- patterns like "spectators: 2" or "2 watching"
-				local n = t:match("spectator[s]?%s*:%s*(%d+)")
-					or t:match("watching%s*:%s*(%d+)")
-					or t:match("(%d+)%s*spectator")
-					or t:match("(%d+)%s*watching")
-				if n then return tonumber(n) end
-			end
+	if not pg then return nil end
+	for _, gui in ipairs(pg:GetDescendants()) do
+		if gui:IsA("TextLabel") or gui:IsA("TextButton") then
+			local t = (gui.Text or ""):lower()
+			local n = t:match("spectator[s]?%s*:%s*(%d+)")
+				or t:match("watching%s*:%s*(%d+)")
+				or t:match("(%d+)%s*spectator")
+				or t:match("(%d+)%s*watching")
+				or t:match("viewers?%s*:%s*(%d+)")
+			if n then return tonumber(n) end
 		end
 	end
-
-	return nil -- unknown from game state
+	return nil
 end
 
--- In-match dead players who are not in lobby (heuristic when game hides targets)
-local function CountDeadInMatch()
-	local meInMatch = false
-	local myChar = LP.Character
-	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-	if myHum and myHum.Health > 0 then
-		-- likely in a round if we have a living character and not on Lobby team
-		if not LP.Team or not tostring(LP.Team.Name):lower():find("lobby", 1, true) then
-			meInMatch = true
-		end
-	end
-	if not meInMatch then return 0 end
-
-	local n = 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p == LP then continue end
-		-- skip lobby team
-		if p.Team then
-			local tn = tostring(p.Team.Name):lower()
-			if tn:find("lobby", 1, true) or tn:find("menu", 1, true) or tn:find("queue", 1, true) then
-				continue
-			end
-		end
-		local c = p.Character
-		local hum = c and c:FindFirstChildOfClass("Humanoid")
-		-- dead or missing character while not in lobby → likely spectating the round
-		if (not c) or (hum and hum.Health <= 0) then
-			n = n + 1
-		end
-	end
-	return n
+local function iAmInMatch()
+	local c = LP.Character
+	local hum = c and c:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return false end
+	if teamIsLobby(LP) then return false end
+	return true
 end
 
 task.spawn(function()
-	local dumped = false
 	while true do
 		if S.Spectator then
-			-- one-time dump of other players' attributes to console for tuning
-			if not dumped then
-				dumped = true
+			local cnt = 0
+			local guiN = countFromGui()
+			if type(guiN) == "number" then
+				cnt = guiN
+			elseif iAmInMatch() then
 				for _, p in ipairs(Players:GetPlayers()) do
-					if p ~= LP then
-						print("[BZX SpecDump]", p.Name, "team=", p.Team and p.Team.Name)
-						for k, v in pairs(p:GetAttributes()) do
-							print("  attr", k, "=", v)
-						end
-						for _, ch in ipairs(p:GetChildren()) do
-							if ch:IsA("ValueBase") or ch:IsA("ObjectValue") or ch:IsA("Folder") then
-								print("  child", ch.ClassName, ch.Name, ch:IsA("ValueBase") and ch.Value or "")
-							end
-						end
+					if isSpectatingState(p) then
+						cnt = cnt + 1
 					end
 				end
-			end
-
-			local cnt = 0
-			-- A) explicit watchers targeting me
-			for _, p in ipairs(Players:GetPlayers()) do
-				if p ~= LP then
-					local ok, watching = pcall(IsWatchingMe, p)
-					if ok and watching then cnt = cnt + 1 end
-				end
-			end
-
-			-- B) game-provided count (if any)
-			if cnt == 0 then
-				local g = CountFromGameState()
-				if type(g) == "number" then cnt = g end
-			end
-
-			-- C) heuristic: dead players in the same match
-			if cnt == 0 then
-				cnt = CountDeadInMatch()
+			else
+				-- not in a match → show 0 (don't count lobby sitters)
+				cnt = 0
 			end
 
 			SpecLabel.Text = "Spectators: " .. tostring(cnt)
