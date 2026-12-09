@@ -48,6 +48,9 @@ local CirclePart = nil
 local OrigVis = {}
 local seenAnims = {}
 local CurrentBuild
+local KorbloxOverlay = nil
+local OrigRightLegDesc = nil
+local animHooked = {}
 
 pcall(function()
 	if CoreGui:FindFirstChild("VD_Hub") then CoreGui.VD_Hub:Destroy() end
@@ -111,7 +114,7 @@ TitleBar.BorderSizePixel = 0
 TitleBar.Parent = Main
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -140, 0, 22)
+Title.Size = UDim2.new(0, 120, 0, 22)
 Title.Position = UDim2.new(0, 18, 0, 8)
 Title.BackgroundTransparency = 1
 Title.Text = "BZX HUB"
@@ -122,7 +125,7 @@ Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = TitleBar
 
 local SubTitle = Instance.new("TextLabel")
-SubTitle.Size = UDim2.new(1, -140, 0, 16)
+SubTitle.Size = UDim2.new(0, 140, 0, 16)
 SubTitle.Position = UDim2.new(0, 18, 0, 29)
 SubTitle.BackgroundTransparency = 1
 SubTitle.Text = "Violence District"
@@ -131,6 +134,39 @@ SubTitle.TextSize = 12
 SubTitle.Font = Enum.Font.Gotham
 SubTitle.TextXAlignment = Enum.TextXAlignment.Left
 SubTitle.Parent = TitleBar
+
+-- Discord link centered in title bar
+local DiscordLink = Instance.new("TextButton")
+DiscordLink.Size = UDim2.new(0, 200, 0, 28)
+DiscordLink.Position = UDim2.new(0.5, -100, 0, 12)
+DiscordLink.BackgroundTransparency = 1
+DiscordLink.Text = "discord.gg/krmSxCZc6d"
+DiscordLink.TextColor3 = Color3.fromRGB(114, 137, 218)
+DiscordLink.TextSize = 13
+DiscordLink.Font = Enum.Font.GothamMedium
+DiscordLink.AutoButtonColor = false
+DiscordLink.BorderSizePixel = 0
+DiscordLink.Parent = TitleBar
+DiscordLink.MouseEnter:Connect(function()
+	Tw(DiscordLink, 0.12, {TextColor3 = Color3.fromRGB(150, 170, 255)})
+end)
+DiscordLink.MouseLeave:Connect(function()
+	Tw(DiscordLink, 0.12, {TextColor3 = Color3.fromRGB(114, 137, 218)})
+end)
+DiscordLink.MouseButton1Click:Connect(function()
+	local ok = pcall(function()
+		if setclipboard then
+			setclipboard("discord.gg/krmSxCZc6d")
+		elseif toclipboard then
+			toclipboard("discord.gg/krmSxCZc6d")
+		end
+	end)
+	if ok then
+		Notif("Discord copied")
+	else
+		Notif("discord.gg/krmSxCZc6d")
+	end
+end)
 
 local function TitleBtn(txt, xOff)
 	local b = Instance.new("TextButton")
@@ -377,8 +413,6 @@ local function Toggle(name, def, cb)
 	bg.MouseButton1Click:Connect(toggle)
 end
 
--- Slider: visual glides smoothly (lerp), value snaps to clean steps,
--- heavy callbacks are throttled while dragging and flushed on release.
 local function Slider(name, min, max, def, cb, flt)
 	local f = Row(name, 62)
 	local range = max - min
@@ -432,7 +466,6 @@ local function Slider(name, min, max, def, cb, flt)
 	kn.Parent = bg
 	Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
 
-	-- bigger invisible hit area so the slider is easy to grab
 	local hit = Instance.new("TextButton")
 	hit.Size = UDim2.new(1, -16, 0, 30)
 	hit.Position = UDim2.new(0, 8, 0, 30)
@@ -1097,14 +1130,21 @@ function ApplyPerf()
 end
 
 -- ---------- Headless / Korblox ----------
--- Originals are remembered so toggling OFF restores them, and the effect is
--- re-enforced periodically in case the game resets the character appearance.
+-- Official Korblox Deathspeaker Right Leg catalog id + classic R15 mesh ids.
+-- Method order: HumanoidDescription → MeshId swap → welded overlay mesh
+-- so the leg never just vanishes when MeshId is locked by the game/executor.
+local KORBLOX_LEG_ASSET = 139607718
 local KORBLOX_R15 = {
 	RightUpperLeg = "902942096",
 	RightLowerLeg = "902942093",
 	RightFoot     = "902942089",
 }
 local KORBLOX_TEX = "902843398"
+local KORBLOX_MESH_IDS = {
+	["902942096"] = true,
+	["902942093"] = true,
+	["902942089"] = true,
+}
 
 local function Remember(inst, tag)
 	if not OrigVis[inst] then
@@ -1132,19 +1172,120 @@ local function RestoreVis(tag)
 	end
 end
 
+local function ClearKorbloxOverlay()
+	if KorbloxOverlay then
+		pcall(function() KorbloxOverlay:Destroy() end)
+		KorbloxOverlay = nil
+	end
+end
+
 local function SetMesh(p, id, tex)
+	local asset = "rbxassetid://" .. id
+	local texAsset = "rbxassetid://" .. tex
 	local ok = pcall(function()
-		p.MeshId = "rbxassetid://" .. id
-		p.TextureID = "rbxassetid://" .. tex
+		p.MeshId = asset
+		if tex and tex ~= "" then
+			p.TextureID = texAsset
+		end
 	end)
 	if not ok and sethiddenproperty then
 		ok = pcall(function()
-			sethiddenproperty(p, "MeshId", "rbxassetid://" .. id)
-			sethiddenproperty(p, "TextureID", "rbxassetid://" .. tex)
+			sethiddenproperty(p, "MeshId", asset)
+			if tex and tex ~= "" then
+				sethiddenproperty(p, "TextureID", texAsset)
+			end
 		end)
 	end
-	if ok and not tostring(p.MeshId):find(id, 1, true) then ok = false end
+	-- verify it actually stuck
+	if ok then
+		local mid = tostring(p.MeshId)
+		if not mid:find(id, 1, true) then
+			ok = false
+		end
+	end
 	return ok
+end
+
+local function TryDescriptionKorblox(c, enable)
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if not hum then return false end
+	local ok, desc = pcall(function() return hum:GetAppliedDescription() end)
+	if not ok or not desc then return false end
+
+	if enable then
+		if OrigRightLegDesc == nil then
+			OrigRightLegDesc = desc.RightLeg
+		end
+		desc.RightLeg = KORBLOX_LEG_ASSET
+	else
+		if OrigRightLegDesc ~= nil then
+			desc.RightLeg = OrigRightLegDesc
+		else
+			desc.RightLeg = 0
+		end
+	end
+
+	local applied = pcall(function()
+		hum:ApplyDescription(desc)
+	end)
+	return applied
+end
+
+local function BuildOverlayKorblox(c)
+	ClearKorbloxOverlay()
+	local target = c:FindFirstChild("RightUpperLeg") or c:FindFirstChild("Right Leg")
+	if not target or not target:IsA("BasePart") then return false end
+
+	-- hide original right leg chain so only the skeleton shows
+	local hideParts = {}
+	if c:FindFirstChild("RightUpperLeg") then
+		for _, name in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot"}) do
+			local p = c:FindFirstChild(name)
+			if p and p:IsA("BasePart") then
+				Remember(p, "leg")
+				p.Transparency = 1
+				table.insert(hideParts, p)
+			end
+		end
+	else
+		Remember(target, "leg")
+		target.Transparency = 1
+		table.insert(hideParts, target)
+	end
+
+	local part = Instance.new("Part")
+	part.Name = "BZX_KorbloxLeg"
+	part.Size = Vector3.new(1, 2, 1)
+	part.CanCollide = false
+	part.Massless = true
+	part.Anchored = false
+	part.CastShadow = false
+	part.Transparency = 0
+	part.Color = Color3.fromRGB(40, 55, 80)
+	part.Material = Enum.Material.SmoothPlastic
+	part.Parent = c
+
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = "rbxassetid://902942093"
+	mesh.TextureId = "rbxassetid://" .. KORBLOX_TEX
+	mesh.Scale = Vector3.new(1, 1, 1)
+	mesh.Parent = part
+
+	local weld = Instance.new("Weld")
+	weld.Part0 = target
+	weld.Part1 = part
+	if target.Name == "Right Leg" then
+		-- R6 offset
+		weld.C0 = CFrame.new(0, -0.5, 0)
+	else
+		-- R15 RightUpperLeg
+		weld.C0 = CFrame.new(0, -0.85, 0)
+	end
+	weld.Parent = part
+
+	KorbloxOverlay = part
+	return true
 end
 
 local function EnforceVis()
@@ -1167,26 +1308,51 @@ local function EnforceVis()
 	end
 
 	if S.Korblox then
-		-- R15: swap the right leg for the Korblox skeleton mesh
-		for partName, meshId in pairs(KORBLOX_R15) do
-			local p = c:FindFirstChild(partName)
-			if p and p:IsA("MeshPart") then
-				found = found + 1
-				Remember(p, "leg")
-				if not tostring(p.MeshId):find(meshId, 1, true) then
-					if not SetMesh(p, meshId, KORBLOX_TEX) then
-						-- mesh swap not allowed by executor: fall back to hiding the right leg
-						p.Transparency = 1
+		-- 1) HumanoidDescription (cleanest when allowed)
+		local descOk = TryDescriptionKorblox(c, true)
+		if descOk then
+			found = found + 1
+		else
+			-- 2) Direct MeshId swap on R15 parts
+			local meshOk = 0
+			for partName, meshId in pairs(KORBLOX_R15) do
+				local p = c:FindFirstChild(partName)
+				if p and p:IsA("MeshPart") then
+					found = found + 1
+					Remember(p, "leg")
+					if not tostring(p.MeshId):find(meshId, 1, true) then
+						if SetMesh(p, meshId, partName == "RightUpperLeg" and KORBLOX_TEX or KORBLOX_TEX) then
+							meshOk = meshOk + 1
+							-- classic look: foot often transparent
+							if partName == "RightFoot" then
+								p.Transparency = 1
+							else
+								p.Transparency = 0
+							end
+						end
+					else
+						meshOk = meshOk + 1
+						if partName == "RightFoot" then p.Transparency = 1 end
 					end
 				end
 			end
-		end
-		-- R6: only the right leg exists, hide it
-		local r6 = c:FindFirstChild("Right Leg")
-		if r6 and r6:IsA("BasePart") then
-			found = found + 1
-			Remember(r6, "leg")
-			if r6.Transparency ~= 1 then r6.Transparency = 1 end
+
+			-- R6 fallback
+			local r6 = c:FindFirstChild("Right Leg")
+			if r6 and r6:IsA("BasePart") then
+				found = found + 1
+				if meshOk == 0 then
+					-- 3) Overlay mesh so leg is never just missing
+					if not KorbloxOverlay or not KorbloxOverlay.Parent then
+						BuildOverlayKorblox(c)
+					end
+				end
+			elseif meshOk == 0 and found > 0 then
+				-- R15 mesh swap fully blocked → overlay
+				if not KorbloxOverlay or not KorbloxOverlay.Parent then
+					BuildOverlayKorblox(c)
+				end
+			end
 		end
 	end
 	return found
@@ -1194,11 +1360,22 @@ end
 
 function ApplyVis(verbose)
 	if not S.Headless then RestoreVis("head") end
-	if not S.Korblox then RestoreVis("leg") end
+	if not S.Korblox then
+		RestoreVis("leg")
+		ClearKorbloxOverlay()
+		-- restore description leg if we changed it
+		local c = LP.Character
+		if c and OrigRightLegDesc ~= nil then
+			TryDescriptionKorblox(c, false)
+			OrigRightLegDesc = nil
+		end
+	end
 	if not LP.Character then return end
 	local found = EnforceVis()
 	if verbose and S.Korblox and found == 0 then
 		Notif("Korblox: kaki tidak ketemu")
+	elseif verbose and S.Korblox then
+		Notif("Korblox ON")
 	end
 end
 
@@ -1373,7 +1550,6 @@ function Load(name)
 		end
 	end
 	ApplyAll()
-	-- refresh the visible tab so toggles / sliders show the loaded values
 	if CurrentBuild and CurrentBuild ~= BuildConfig then CurrentBuild() end
 	Notif("Loaded: " .. name)
 end
@@ -1384,15 +1560,32 @@ function Del(name)
 	Notif(ok and ("Deleted: " .. name) or "Gagal delete")
 end
 
--- ---------- Auto Parry ----------
-local parryKeywords = {"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop", "melee", "cleave", "hit", "m1"}
-local parryIgnore = {"walk", "run", "idle", "jump", "fall", "climb", "vault", "sprint", "crouch", "carry", "hook",
-	"stun", "react", "flinch", "hurt", "death", "dead", "pallet", "heal", "repair", "generator", "pickup", "emote", "dance"}
+-- ---------- Auto Parry (responsive) ----------
+local parryKeywords = {
+	"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop",
+	"melee", "cleave", "hit", "m1", "m2", "slash1", "slash2", "swing1", "swing2",
+	"basic", "heavy", "light", "combo", "smite", "bash", "thrust", "swipe",
+	"claw", "bite", "rip", "tear", "kill", "execute", "ability", "skill",
+}
+local parryIgnore = {
+	"walk", "run", "idle", "jump", "fall", "climb", "vault", "sprint", "crouch",
+	"carry", "hook", "stun", "react", "flinch", "hurt", "death", "dead", "pallet",
+	"heal", "repair", "generator", "pickup", "emote", "dance", "lobby", "menu",
+	"equip", "unequip", "reload", "inspect",
+}
 
 local function IsKillerPlayer(plr)
 	local fullName = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
 	if fullName:find("killer") then return true end
 	if plr.Team and tostring(plr.Team.Name):lower():find("killer") then return true end
+	-- Violence District often tags role via attribute
+	local role = plr:GetAttribute("Role") or plr:GetAttribute("role") or plr:GetAttribute("TeamRole")
+	if role and tostring(role):lower():find("killer") then return true end
+	local char = plr.Character
+	if char then
+		local cr = char:GetAttribute("Role") or char:GetAttribute("role")
+		if cr and tostring(cr):lower():find("killer") then return true end
+	end
 	return false
 end
 
@@ -1404,9 +1597,8 @@ local function IsAttackTrack(track, loose)
 	for _, w in ipairs(parryKeywords) do
 		if n:find(w, 1, true) then return true end
 	end
-	-- fallback for unknown animation names (only at high sensitivity):
-	-- short, non-looping action animation
-	if loose and not track.Looped and track.Length > 0 and track.Length < 2.5 then
+	-- high sensitivity: short non-loop action tracks
+	if loose and not track.Looped and track.Length > 0.15 and track.Length < 3.0 then
 		local p = track.Priority
 		if p ~= Enum.AnimationPriority.Core and p ~= Enum.AnimationPriority.Idle and p ~= Enum.AnimationPriority.Movement then
 			return true
@@ -1421,8 +1613,11 @@ local function FindDagger()
 	for _, container in ipairs({char, bp}) do
 		if container then
 			for _, t in ipairs(container:GetChildren()) do
-				if t:IsA("Tool") and t.Name:lower():find("dagger", 1, true) then
-					return t
+				if t:IsA("Tool") then
+					local tn = t.Name:lower()
+					if tn:find("dagger", 1, true) or tn:find("parry", 1, true) or tn:find("knife", 1, true) then
+						return t
+					end
 				end
 			end
 		end
@@ -1443,14 +1638,14 @@ local function UseDagger()
 	end
 
 	task.spawn(function()
-		task.wait(wasEquipped and 0.01 or 0.07)
+		-- minimal equip delay for responsiveness
+		task.wait(wasEquipped and 0.0 or 0.04)
 		pcall(function() tool:Activate() end)
-		-- simulated click only when the panel is hidden, so it can't hit the menu
 		if not Main.Visible then
 			pcall(function()
 				local vp = Cam.ViewportSize
 				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, true, game, 0)
-				task.wait(0.02)
+				task.wait(0.015)
 				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, false, game, 0)
 			end)
 		end
@@ -1458,18 +1653,29 @@ local function UseDagger()
 	return true
 end
 
+local function DoParryNow()
+	if tick() - lastParry < 0.32 then return false end
+	if UseDagger() then
+		lastParry = tick()
+		return true
+	end
+	return false
+end
+
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.8 then return end
+	if tick() - lastParry < 0.32 then return end
 
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
 
 	local sens = S.ParrySens
-	local maxDist = 8 + sens * 1.2
-	local minDot = 0.75 - sens * 0.04
-	local loose = sens >= 7
+	local maxDist = 7 + sens * 1.35
+	local minDot = 0.62 - sens * 0.035
+	local loose = sens >= 6
+	-- react earlier in the swing at higher sens
+	local timeFrac = sens >= 8 and 0.85 or (sens >= 5 and 0.75 or 0.65)
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
@@ -1480,14 +1686,12 @@ local function TryAutoParry()
 		local hrp = char:FindFirstChild("HumanoidRootPart")
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not hrp or not hum or hum.Health <= 0 then continue end
-
 		if not IsKillerPlayer(plr) then continue end
 
 		local offset = myHRP.Position - hrp.Position
 		local dist = offset.Magnitude
 		if dist > maxDist then continue end
 
-		-- is the killer facing my character?
 		local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
 		local flatToMe = Vector3.new(offset.X, 0, offset.Z)
 		if flatLook.Magnitude < 0.01 or flatToMe.Magnitude < 0.01 then continue end
@@ -1500,31 +1704,81 @@ local function TryAutoParry()
 			tracks = animator and animator:GetPlayingAnimationTracks() or hum:GetPlayingAnimationTracks()
 		end)
 
-		local swinging = false
 		for _, track in ipairs(tracks) do
-			-- log each new killer animation name once (to tune the keyword list)
 			if not seenAnims[track.Name] then
 				seenAnims[track.Name] = true
 				print("[BZX Parry] animasi killer:", track.Name, "| len", math.floor(track.Length * 100) / 100,
 					"| looped", track.Looped, "| priority", tostring(track.Priority))
 			end
 			if track.IsPlaying and IsAttackTrack(track, loose) then
-				-- only react during the first part of the swing
-				if track.Length <= 0 or track.TimePosition <= track.Length * 0.7 then
-					swinging = true
-					break
+				-- fire as soon as the attack track is playing and still in wind-up / early hit
+				if track.Length <= 0 or track.TimePosition <= track.Length * timeFrac then
+					if DoParryNow() then return end
 				end
 			end
 		end
-
-		if swinging then
-			if UseDagger() then
-				lastParry = tick()
-			end
-			return
-		end
 	end
 end
+
+-- Hook AnimationPlayed on killers for near-instant reaction
+local function HookKillerAnims(plr)
+	if animHooked[plr] then return end
+	local function onChar(char)
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
+		if not hum then return end
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if not animator then
+			pcall(function()
+				animator = Instance.new("Animator")
+				animator.Parent = hum
+			end)
+			animator = hum:FindFirstChildOfClass("Animator")
+		end
+		if not animator then return end
+
+		local conn
+		conn = animator.AnimationPlayed:Connect(function(track)
+			if not S.AutoParry then return end
+			if not IsKillerPlayer(plr) then return end
+			if tick() - lastParry < 0.32 then return end
+
+			local myChar = LP.Character
+			local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if not myHRP or not hrp then return end
+
+			local sens = S.ParrySens
+			local maxDist = 7 + sens * 1.35
+			local dist = (myHRP.Position - hrp.Position).Magnitude
+			if dist > maxDist then return end
+
+			local loose = sens >= 6
+			if IsAttackTrack(track, loose) then
+				-- slight lead so the dagger lands inside the parry window
+				task.defer(function()
+					DoParryNow()
+				end)
+			end
+		end)
+
+		char.AncestryChanged:Connect(function(_, parent)
+			if not parent and conn then
+				conn:Disconnect()
+			end
+		end)
+	end
+
+	if plr.Character then onChar(plr.Character) end
+	plr.CharacterAdded:Connect(onChar)
+	animHooked[plr] = true
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+	if p ~= LP then HookKillerAnims(p) end
+end
+Players.PlayerAdded:Connect(function(p)
+	if p ~= LP then HookKillerAnims(p) end
+end)
 
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
@@ -1563,6 +1817,10 @@ RS.RenderStepped:Connect(function()
 					local n = p.Name:lower()
 					local d = (p.DisplayName or ""):lower()
 					local ik = n:find("killer") or d:find("killer") or (p.Team and tostring(p.Team):lower():find("killer"))
+					if not ik then
+						local role = p:GetAttribute("Role") or p:GetAttribute("role")
+						if role and tostring(role):lower():find("killer") then ik = true end
+					end
 					if S.KillerChams and ik then
 						if not ActiveK[p.Character] then AddK(p.Character)
 						else
@@ -1641,10 +1899,6 @@ RS.RenderStepped:Connect(function()
 end)
 
 -- ---------- Speed + Fly (physics step) ----------
--- WalkSpeed is left untouched (the game's own value stays valid). Extra speed is
--- added as small per-frame position steps along the humanoid's move direction,
--- with a wall check so you don't get pushed into geometry. Fly velocity is
--- smoothed (no sudden jumps) and the body stays upright.
 local speedParams = RaycastParams.new()
 speedParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -1665,7 +1919,6 @@ RS.Heartbeat:Connect(function(dt)
 			if UIS:IsKeyDown(Enum.KeyCode.Space) then m = m + Vector3.new(0, 1, 0) end
 			if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then m = m - Vector3.new(0, 1, 0) end
 
-			-- joystick / gamepad support
 			local md = hum.MoveDirection
 			if m.Magnitude == 0 and md.Magnitude > 0.05 then
 				local lm = cf:VectorToObjectSpace(md)
@@ -1701,16 +1954,22 @@ RS.Heartbeat:Connect(function(dt)
 	end
 end)
 
--- ---------- Spectator detection ----------
--- Roblox does not replicate whose camera follows whom, so this reads whatever
--- the game exposes (attributes / value objects with "spectat", "watching",
--- "observ" in the name). If a key points at a target, only players targeting
--- YOU are counted. Every key found is printed once to the console.
+-- ---------- Spectator detection (accurate count) ----------
+-- Counts players who are actually spectating YOU.
+-- Priority: ObjectValue / attribute target pointing at LocalPlayer or character,
+-- then bool "is spectating" only when no target keys exist, then Spectator team
+-- without a live character.
 local SpecSeen = {}
 
 local function SpecKey(k)
 	k = tostring(k):lower()
-	return k:find("spectat", 1, true) or k:find("watching", 1, true) or k:find("observ", 1, true)
+	return k:find("spectat", 1, true)
+		or k:find("watching", 1, true)
+		or k:find("observ", 1, true)
+		or k:find("camera", 1, true)
+		or k:find("viewtarget", 1, true)
+		or k:find("spectarget", 1, true)
+		or k:find("spectating", 1, true)
 end
 
 local function RefersToMe(v)
@@ -1718,67 +1977,132 @@ local function RefersToMe(v)
 	if tv == "Instance" then
 		if v == LP then return true end
 		local ch = LP.Character
-		return ch ~= nil and (v == ch or v:IsDescendantOf(ch))
+		if ch and (v == ch or v:IsDescendantOf(ch)) then return true end
+		-- some games store UserId as NumberValue / IntValue parented under player
+		if v:IsA("Player") and v == LP then return true end
+		return false
 	elseif tv == "string" then
-		return v == LP.Name or v == LP.DisplayName or v == tostring(LP.UserId)
+		local s = v:lower()
+		return s == LP.Name:lower()
+			or s == (LP.DisplayName or ""):lower()
+			or s == tostring(LP.UserId)
 	elseif tv == "number" then
 		return v == LP.UserId
 	end
 	return false
 end
 
-local function SpecSource(p, key, val, res)
-	if not SpecKey(key) then return end
-	local id = p.Name .. "." .. tostring(key)
-	if not SpecSeen[id] then
-		SpecSeen[id] = true
-		print("[BZX Spectator]", id, "=", val)
-	end
-	if typeof(val) == "boolean" then
-		if val then res.state = true end
-	else
-		res.hasTarget = true
-		if RefersToMe(val) then res.me = true end
-	end
-end
-
 local function ReadSpectate(p)
-	local res = {state = false, hasTarget = false, me = false}
-	if p.Team and tostring(p.Team.Name):lower():find("spectat", 1, true) then res.state = true end
-	for k, v in pairs(p:GetAttributes()) do SpecSource(p, k, v, res) end
-	for _, ch in ipairs(p:GetChildren()) do
-		if ch:IsA("ValueBase") then SpecSource(p, ch.Name, ch.Value, res) end
+	local res = {
+		watchingMe = false,
+		isSpectating = false,
+		hasAnyTarget = false,
+		noCharacter = (p.Character == nil),
+	}
+
+	-- team named spectator / lobby / dead
+	if p.Team then
+		local tn = tostring(p.Team.Name):lower()
+		if tn:find("spectat", 1, true) or tn:find("lobby", 1, true) or tn:find("dead", 1, true) then
+			res.isSpectating = true
+		end
 	end
+
+	local function scanKey(key, val)
+		if not SpecKey(key) then return end
+		local id = p.Name .. "." .. tostring(key)
+		if not SpecSeen[id] then
+			SpecSeen[id] = true
+			print("[BZX Spectator]", id, "=", val)
+		end
+		local tv = typeof(val)
+		if tv == "boolean" then
+			if val then res.isSpectating = true end
+		else
+			res.hasAnyTarget = true
+			if RefersToMe(val) then
+				res.watchingMe = true
+			end
+		end
+	end
+
+	for k, v in pairs(p:GetAttributes()) do scanKey(k, v) end
+	for _, ch in ipairs(p:GetChildren()) do
+		if ch:IsA("ValueBase") then
+			scanKey(ch.Name, ch.Value)
+		elseif ch:IsA("ObjectValue") or ch:IsA("StringValue") or ch:IsA("IntValue") or ch:IsA("NumberValue") or ch:IsA("BoolValue") then
+			scanKey(ch.Name, ch.Value)
+		end
+	end
+
 	local c = p.Character
 	if c then
-		for k, v in pairs(c:GetAttributes()) do SpecSource(p, k, v, res) end
+		for k, v in pairs(c:GetAttributes()) do scanKey(k, v) end
+		-- humanoid sometimes carries a spectate flag
+		local hum = c:FindFirstChildOfClass("Humanoid")
+		if hum then
+			for k, v in pairs(hum:GetAttributes()) do scanKey(k, v) end
+		end
+	else
+		-- no character often means they are in spectate mode in these games
+		res.isSpectating = true
 	end
+
+	-- PlayerGui / replicated values some games put under Player
+	local pg = p:FindFirstChild("PlayerGui")
+	if pg then
+		for _, d in ipairs(pg:GetDescendants()) do
+			if d:IsA("ValueBase") and SpecKey(d.Name) then
+				scanKey(d.Name, d.Value)
+			end
+		end
+	end
+
 	return res
 end
 
 task.spawn(function()
 	while true do
 		if S.Spectator then
-			local meCount, stateCount, anyTarget = 0, 0, false
+			local watchingMe = 0
+			local spectatingState = 0
+			local anyHasTarget = false
+
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= LP then
 					local ok, r = pcall(ReadSpectate, p)
-					if ok then
-						if r.me then meCount = meCount + 1 end
-						if r.state then stateCount = stateCount + 1 end
-						if r.hasTarget then anyTarget = true end
+					if ok and r then
+						if r.watchingMe then
+							watchingMe = watchingMe + 1
+						end
+						if r.isSpectating or r.noCharacter then
+							spectatingState = spectatingState + 1
+						end
+						if r.hasAnyTarget then
+							anyHasTarget = true
+						end
 					end
 				end
 			end
-			-- game exposes a target -> count only players watching me;
-			-- otherwise fall back to players in a spectating state
-			local cnt = anyTarget and meCount or stateCount
-			SpecLabel.Text = "Spectators: " .. cnt
+
+			-- If the game exposes a target (who they are watching), only count
+			-- people whose target is YOU. Otherwise fall back to players in a
+			-- spectating state / without a character.
+			local cnt
+			if anyHasTarget or watchingMe > 0 then
+				cnt = watchingMe
+			else
+				cnt = spectatingState
+			end
+
+			SpecLabel.Text = "Spectators: " .. tostring(cnt)
 			SpecLabel.Visible = true
+			Spec.Visible = true
 		else
 			SpecLabel.Visible = false
+			Spec.Visible = false
 		end
-		task.wait(0.8)
+		task.wait(0.5)
 	end
 end)
 
@@ -1788,11 +2112,13 @@ task.spawn(function()
 		if S.Headless or S.Korblox then
 			pcall(EnforceVis)
 		end
-		task.wait(0.4)
+		task.wait(0.35)
 	end
 end)
 
 LP.CharacterAdded:Connect(function()
+	ClearKorbloxOverlay()
+	OrigRightLegDesc = nil
 	task.wait(0.6)
 	ApplyVis()
 end)
