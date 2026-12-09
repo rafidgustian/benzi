@@ -30,29 +30,31 @@ local S = {
 	Cursor = true,
 	Panel = true,
 
-	AutoParry = false,
-	ParrySens = 5,
 	Circle = false,
 	CircleSize = 5,
+
+	-- Killer: Aim Lock (M2 Hidden)
+	AimLock = false,
+	AimSmooth = 8,   -- 1 = snappy, 20 = very smooth
+	AimFOV = 180,    -- degrees; target must be inside this cone
+	AimPart = "Head", -- Head | HumanoidRootPart
 }
 
 local flying, flyBV, flyBG = false, nil, nil
 local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
-local lastParry = 0
 local ActiveK, ActiveS = {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
 local CirclePart = nil
 local OrigVis = {}
-local seenAnims = {}
 local CurrentBuild
 local KorbloxOverlay = nil
 local korbloxBone = nil
 local korbloxOffset = CFrame.new(0, -0.2, 0)
 local OrigRightLegDesc = nil
-local animHooked = {}
+local m2Held = false
 
 pcall(function()
 	if CoreGui:FindFirstChild("VD_Hub") then CoreGui.VD_Hub:Destroy() end
@@ -897,16 +899,33 @@ local function BuildSkill()
 	Toggle("Enable", S.AutoSkill, function(v) S.AutoSkill = v end)
 	Toggle("Perfect Mode", S.Perfect, function(v) S.Perfect = v Notif(v and "Perfect" or "Normal") end)
 
-	Section("AUTO PARRY")
-	Toggle("Auto Parry", S.AutoParry, function(v) S.AutoParry = v end)
-	Slider("Parry Sensitivity", 1, 10, S.ParrySens, function(v) S.ParrySens = v end)
-
 	Section("CIRCLE")
 	Toggle("Circle", S.Circle, function(v) S.Circle = v end)
 	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
 
 	Section("OTHER")
 	Toggle("Spectator", S.Spectator, function(v) S.Spectator = v Spec.Visible = v end)
+
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildKiller()
+	Clear()
+	Section("AIM LOCK — M2 HIDDEN")
+	Toggle("Aim Lock", S.AimLock, function(v)
+		S.AimLock = v
+		Notif(v and "Aim Lock ON" or "Aim Lock OFF")
+	end)
+	Slider("Smoothness", 1, 20, S.AimSmooth, function(v) S.AimSmooth = v end)
+	Slider("FOV", 30, 360, S.AimFOV, function(v) S.AimFOV = v end)
+	Btn("Target: Head", function()
+		S.AimPart = "Head"
+		Notif("Target Head")
+	end)
+	Btn("Target: Torso", function()
+		S.AimPart = "HumanoidRootPart"
+		Notif("Target Torso")
+	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
@@ -1058,6 +1077,7 @@ local function Tab(txt, y, name, icon)
 		elseif name == "C" then CurrentBuild = BuildCamera
 		elseif name == "P" then CurrentBuild = BuildPerf
 		elseif name == "S" then CurrentBuild = BuildSkill
+		elseif name == "K" then CurrentBuild = BuildKiller
 		elseif name == "G" then CurrentBuild = BuildConfig end
 		CurrentBuild()
 		SetActiveTab(b)
@@ -1069,7 +1089,8 @@ SetActiveTab(Tab("Visuals", 46, "V", "👁"))
 Tab("Camera", 90, "C", "🎥")
 Tab("Performance", 134, "P", "⚙")
 Tab("Skill", 178, "S", "⚔")
-Tab("Config", 222, "G", "💾")
+Tab("Killer", 222, "K", "🗡")
+Tab("Config", 266, "G", "💾")
 
 -- ========== FUNCTIONS ==========
 function Notif(t)
@@ -1495,224 +1516,82 @@ function Del(name)
 	Notif(ok and ("Deleted: " .. name) or "Gagal delete")
 end
 
--- ---------- Auto Parry (responsive) ----------
-local parryKeywords = {
-	"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop",
-	"melee", "cleave", "hit", "m1", "m2", "slash1", "slash2", "swing1", "swing2",
-	"basic", "heavy", "light", "combo", "smite", "bash", "thrust", "swipe",
-	"claw", "bite", "rip", "tear", "kill", "execute", "ability", "skill",
-}
-local parryIgnore = {
-	"walk", "run", "idle", "jump", "fall", "climb", "vault", "sprint", "crouch",
-	"carry", "hook", "stun", "react", "flinch", "hurt", "death", "dead", "pallet",
-	"heal", "repair", "generator", "pickup", "emote", "dance", "lobby", "menu",
-	"equip", "unequip", "reload", "inspect",
-}
+-- ---------- Aim Lock (Killer M2 Hidden) ----------
+-- Holds MouseButton2 (M2) while Aim Lock is on → smooth camera to nearest survivor in FOV.
+-- Smoothness: 1 = instant, 20 = very smooth/slow.
 
-local function IsKillerPlayer(plr)
-	local fullName = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
-	if fullName:find("killer") then return true end
-	if plr.Team and tostring(plr.Team.Name):lower():find("killer") then return true end
-	-- Violence District often tags role via attribute
-	local role = plr:GetAttribute("Role") or plr:GetAttribute("role") or plr:GetAttribute("TeamRole")
-	if role and tostring(role):lower():find("killer") then return true end
-	local char = plr.Character
-	if char then
-		local cr = char:GetAttribute("Role") or char:GetAttribute("role")
-		if cr and tostring(cr):lower():find("killer") then return true end
-	end
-	return false
-end
-
-local function IsAttackTrack(track, loose)
-	local n = track.Name:lower()
-	for _, w in ipairs(parryIgnore) do
-		if n:find(w, 1, true) then return false end
-	end
-	for _, w in ipairs(parryKeywords) do
-		if n:find(w, 1, true) then return true end
-	end
-	-- high sensitivity: short non-loop action tracks
-	if loose and not track.Looped and track.Length > 0.15 and track.Length < 3.0 then
-		local p = track.Priority
-		if p ~= Enum.AnimationPriority.Core and p ~= Enum.AnimationPriority.Idle and p ~= Enum.AnimationPriority.Movement then
-			return true
-		end
-	end
-	return false
-end
-
-local function FindDagger()
-	local char = LP.Character
-	local bp = LP:FindFirstChildOfClass("Backpack")
-	for _, container in ipairs({char, bp}) do
-		if container then
-			for _, t in ipairs(container:GetChildren()) do
-				if t:IsA("Tool") then
-					local tn = t.Name:lower()
-					if tn:find("dagger", 1, true) or tn:find("parry", 1, true) or tn:find("knife", 1, true) then
-						return t
-					end
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function UseDagger()
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return false end
-	local tool = FindDagger()
-	if not tool then return false end
-
-	local wasEquipped = (tool.Parent == char)
-	if not wasEquipped then
-		pcall(function() hum:EquipTool(tool) end)
-	end
-
-	task.spawn(function()
-		-- minimal equip delay for responsiveness
-		task.wait(wasEquipped and 0.0 or 0.04)
-		pcall(function() tool:Activate() end)
-		if not Main.Visible then
-			pcall(function()
-				local vp = Cam.ViewportSize
-				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, true, game, 0)
-				task.wait(0.015)
-				VIM:SendMouseButtonEvent(vp.X / 2, vp.Y / 2, 0, false, game, 0)
-			end)
-		end
-	end)
-	return true
-end
-
-local function DoParryNow()
-	if tick() - lastParry < 0.32 then return false end
-	if UseDagger() then
-		lastParry = tick()
-		return true
-	end
-	return false
-end
-
-local function TryAutoParry()
-	if not S.AutoParry then return end
-	if tick() - lastParry < 0.32 then return end
-
+local function getAimTarget()
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	if not myHRP then return end
+	if not myHRP then return nil end
 
-	local sens = S.ParrySens
-	local maxDist = 7 + sens * 1.35
-	local minDot = 0.62 - sens * 0.035
-	local loose = sens >= 6
-	-- react earlier in the swing at higher sens
-	local timeFrac = sens >= 8 and 0.85 or (sens >= 5 and 0.75 or 0.65)
+	local camCF = Cam.CFrame
+	local camPos = camCF.Position
+	local look = camCF.LookVector
+	local maxAng = math.rad(S.AimFOV * 0.5)
+	local best, bestScore = nil, math.huge
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
-
 		local char = plr.Character
 		if not char then continue end
-
-		local hrp = char:FindFirstChild("HumanoidRootPart")
 		local hum = char:FindFirstChildOfClass("Humanoid")
-		if not hrp or not hum or hum.Health <= 0 then continue end
-		if not IsKillerPlayer(plr) then continue end
+		if not hum or hum.Health <= 0 then continue end
 
-		local offset = myHRP.Position - hrp.Position
-		local dist = offset.Magnitude
-		if dist > maxDist then continue end
+		-- skip other killers if team/name marks them
+		local n = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
+		local isKiller = n:find("killer", 1, true)
+			or (plr.Team and tostring(plr.Team.Name):lower():find("killer", 1, true))
+		if isKiller then continue end
 
-		local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
-		local flatToMe = Vector3.new(offset.X, 0, offset.Z)
-		if flatLook.Magnitude < 0.01 or flatToMe.Magnitude < 0.01 then continue end
-		local dot = flatLook.Unit:Dot(flatToMe.Unit)
-		if dot < minDot then continue end
+		local partName = S.AimPart or "Head"
+		local part = char:FindFirstChild(partName) or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+		if not part then continue end
 
-		local tracks = {}
-		pcall(function()
-			local animator = hum:FindFirstChildOfClass("Animator")
-			tracks = animator and animator:GetPlayingAnimationTracks() or hum:GetPlayingAnimationTracks()
-		end)
+		local to = part.Position - camPos
+		local dist = to.Magnitude
+		if dist < 1 or dist > 400 then continue end
+		local dir = to.Unit
+		local ang = math.acos(math.clamp(look:Dot(dir), -1, 1))
+		if ang > maxAng then continue end
 
-		for _, track in ipairs(tracks) do
-			if not seenAnims[track.Name] then
-				seenAnims[track.Name] = true
-				print("[BZX Parry] animasi killer:", track.Name, "| len", math.floor(track.Length * 100) / 100,
-					"| looped", track.Looped, "| priority", tostring(track.Priority))
-			end
-			if track.IsPlaying and IsAttackTrack(track, loose) then
-				-- fire as soon as the attack track is playing and still in wind-up / early hit
-				if track.Length <= 0 or track.TimePosition <= track.Length * timeFrac then
-					if DoParryNow() then return end
-				end
-			end
+		-- prefer closer + more centered
+		local score = dist + ang * 40
+		if score < bestScore then
+			bestScore = score
+			best = part
 		end
 	end
+	return best
 end
 
--- Hook AnimationPlayed on killers for near-instant reaction
-local function HookKillerAnims(plr)
-	if animHooked[plr] then return end
-	local function onChar(char)
-		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
-		if not hum then return end
-		local animator = hum:FindFirstChildOfClass("Animator")
-		if not animator then
-			pcall(function()
-				animator = Instance.new("Animator")
-				animator.Parent = hum
-			end)
-			animator = hum:FindFirstChildOfClass("Animator")
-		end
-		if not animator then return end
+local function applyAimLock(dt)
+	if not S.AimLock then return end
+	if not m2Held then return end
 
-		local conn
-		conn = animator.AnimationPlayed:Connect(function(track)
-			if not S.AutoParry then return end
-			if not IsKillerPlayer(plr) then return end
-			if tick() - lastParry < 0.32 then return end
+	local target = getAimTarget()
+	if not target then return end
 
-			local myChar = LP.Character
-			local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if not myHRP or not hrp then return end
+	local camPos = Cam.CFrame.Position
+	local goal = CFrame.lookAt(camPos, target.Position)
+	-- higher smoothness → smaller step → smoother
+	local smooth = math.clamp(S.AimSmooth, 1, 20)
+	-- map 1..20 → alpha factor; dt-scaled so frame-rate independent
+	local speed = (21 - smooth) * 0.55
+	local alpha = math.clamp(dt * speed, 0, 1)
+	Cam.CFrame = Cam.CFrame:Lerp(goal, alpha)
+end
 
-			local sens = S.ParrySens
-			local maxDist = 7 + sens * 1.35
-			local dist = (myHRP.Position - hrp.Position).Magnitude
-			if dist > maxDist then return end
-
-			local loose = sens >= 6
-			if IsAttackTrack(track, loose) then
-				-- slight lead so the dagger lands inside the parry window
-				task.defer(function()
-					DoParryNow()
-				end)
-			end
-		end)
-
-		char.AncestryChanged:Connect(function(_, parent)
-			if not parent and conn then
-				conn:Disconnect()
-			end
-		end)
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		m2Held = true
 	end
-
-	if plr.Character then onChar(plr.Character) end
-	plr.CharacterAdded:Connect(onChar)
-	animHooked[plr] = true
-end
-
-for _, p in ipairs(Players:GetPlayers()) do
-	if p ~= LP then HookKillerAnims(p) end
-end
-Players.PlayerAdded:Connect(function(p)
-	if p ~= LP then HookKillerAnims(p) end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		m2Held = false
+	end
 end)
 
 -- ========== MAIN LOOP ==========
@@ -1838,7 +1717,11 @@ RS.RenderStepped:Connect(function()
 	end
 
 	UpdateCircle()
-	TryAutoParry()
+end)
+
+-- Aim lock (frame-rate independent)
+RS.RenderStepped:Connect(function(dt)
+	applyAimLock(dt)
 end)
 
 -- ---------- Speed + Fly (physics step) ----------
