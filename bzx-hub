@@ -1233,59 +1233,80 @@ end
 
 local function BuildOverlayKorblox(c)
 	ClearKorbloxOverlay()
-	local target = c:FindFirstChild("RightUpperLeg") or c:FindFirstChild("Right Leg")
-	if not target or not target:IsA("BasePart") then return false end
 
-	-- hide original right leg chain so only the skeleton shows
-	local hideParts = {}
-	if c:FindFirstChild("RightUpperLeg") then
-		for _, name in ipairs({"RightUpperLeg", "RightLowerLeg", "RightFoot"}) do
-			local p = c:FindFirstChild(name)
-			if p and p:IsA("BasePart") then
-				Remember(p, "leg")
-				p.Transparency = 1
-				table.insert(hideParts, p)
+	-- Container model so we can clear everything cleanly
+	local folder = Instance.new("Model")
+	folder.Name = "BZX_Korblox"
+	folder.Parent = c
+	KorbloxOverlay = folder
+
+	local function makePiece(meshId, bone, scale, c0)
+		if not bone or not bone:IsA("BasePart") then return nil end
+		Remember(bone, "leg")
+		bone.Transparency = 1
+		-- also hide any MeshPart textures/decals on that bone
+		for _, d in ipairs(bone:GetChildren()) do
+			if d:IsA("Decal") or d:IsA("Texture") then
+				Remember(d, "leg")
+				d.Transparency = 1
 			end
 		end
-	else
-		Remember(target, "leg")
-		target.Transparency = 1
-		table.insert(hideParts, target)
+
+		local part = Instance.new("Part")
+		part.Name = "BZX_" .. bone.Name
+		part.Size = bone.Size
+		part.CanCollide = false
+		part.Massless = true
+		part.Anchored = false
+		part.CastShadow = true
+		part.Transparency = 0
+		part.Color = Color3.fromRGB(35, 50, 75)
+		part.Material = Enum.Material.SmoothPlastic
+		part.CFrame = bone.CFrame
+		part.Parent = folder
+
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.FileMesh
+		mesh.MeshId = "rbxassetid://" .. meshId
+		mesh.TextureId = "rbxassetid://" .. KORBLOX_TEX
+		mesh.Scale = scale or Vector3.new(1, 1, 1)
+		mesh.Parent = part
+
+		-- Align overlay exactly to the bone (no downward offset)
+		local weld = Instance.new("Weld")
+		weld.Part0 = bone
+		weld.Part1 = part
+		weld.C0 = c0 or CFrame.new()
+		weld.C1 = CFrame.new()
+		weld.Parent = part
+		return part
 	end
 
-	local part = Instance.new("Part")
-	part.Name = "BZX_KorbloxLeg"
-	part.Size = Vector3.new(1, 2, 1)
-	part.CanCollide = false
-	part.Massless = true
-	part.Anchored = false
-	part.CastShadow = false
-	part.Transparency = 0
-	part.Color = Color3.fromRGB(40, 55, 80)
-	part.Material = Enum.Material.SmoothPlastic
-	part.Parent = c
+	local upper = c:FindFirstChild("RightUpperLeg")
+	local lower = c:FindFirstChild("RightLowerLeg")
+	local foot  = c:FindFirstChild("RightFoot")
+	local r6    = c:FindFirstChild("Right Leg")
 
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.FileMesh
-	mesh.MeshId = "rbxassetid://902942093"
-	mesh.TextureId = "rbxassetid://" .. KORBLOX_TEX
-	mesh.Scale = Vector3.new(1, 1, 1)
-	mesh.Parent = part
-
-	local weld = Instance.new("Weld")
-	weld.Part0 = target
-	weld.Part1 = part
-	if target.Name == "Right Leg" then
-		-- R6 offset
-		weld.C0 = CFrame.new(0, -0.5, 0)
-	else
-		-- R15 RightUpperLeg
-		weld.C0 = CFrame.new(0, -0.85, 0)
+	if upper then
+		-- R15: one piece per bone, welded flush to that bone
+		makePiece("902942096", upper, Vector3.new(1, 1, 1), CFrame.new())
+		if lower then
+			makePiece("902942093", lower, Vector3.new(1, 1, 1), CFrame.new())
+		end
+		if foot then
+			-- foot mesh is often invisible in classic korblox look
+			Remember(foot, "leg")
+			foot.Transparency = 1
+		end
+		return true
+	elseif r6 then
+		-- R6 single leg bone — use upper mesh, centered on the leg
+		makePiece("902942096", r6, Vector3.new(1, 1.15, 1), CFrame.new(0, -0.15, 0))
+		return true
 	end
-	weld.Parent = part
 
-	KorbloxOverlay = part
-	return true
+	ClearKorbloxOverlay()
+	return false
 end
 
 local function EnforceVis()
@@ -1308,51 +1329,49 @@ local function EnforceVis()
 	end
 
 	if S.Korblox then
-		-- 1) HumanoidDescription (cleanest when allowed)
-		local descOk = TryDescriptionKorblox(c, true)
-		if descOk then
-			found = found + 1
-		else
-			-- 2) Direct MeshId swap on R15 parts
-			local meshOk = 0
-			for partName, meshId in pairs(KORBLOX_R15) do
-				local p = c:FindFirstChild(partName)
-				if p and p:IsA("MeshPart") then
-					found = found + 1
-					Remember(p, "leg")
-					if not tostring(p.MeshId):find(meshId, 1, true) then
-						if SetMesh(p, meshId, partName == "RightUpperLeg" and KORBLOX_TEX or KORBLOX_TEX) then
-							meshOk = meshOk + 1
-							-- classic look: foot often transparent
-							if partName == "RightFoot" then
-								p.Transparency = 1
-							else
-								p.Transparency = 0
-							end
-						end
-					else
-						meshOk = meshOk + 1
-						if partName == "RightFoot" then p.Transparency = 1 end
-					end
-				end
-			end
+		-- Try description (may or may not stick client-side)
+		pcall(TryDescriptionKorblox, c, true)
 
-			-- R6 fallback
-			local r6 = c:FindFirstChild("Right Leg")
-			if r6 and r6:IsA("BasePart") then
+		-- Always attempt direct MeshId swap on R15 bones
+		local meshOk = 0
+		local boneCount = 0
+		for partName, meshId in pairs(KORBLOX_R15) do
+			local p = c:FindFirstChild(partName)
+			if p and p:IsA("MeshPart") then
+				boneCount = boneCount + 1
 				found = found + 1
-				if meshOk == 0 then
-					-- 3) Overlay mesh so leg is never just missing
-					if not KorbloxOverlay or not KorbloxOverlay.Parent then
-						BuildOverlayKorblox(c)
+				Remember(p, "leg")
+				if not tostring(p.MeshId):find(meshId, 1, true) then
+					if SetMesh(p, meshId, KORBLOX_TEX) then
+						meshOk = meshOk + 1
+						if partName == "RightFoot" then
+							p.Transparency = 1
+						else
+							p.Transparency = 0
+						end
 					end
-				end
-			elseif meshOk == 0 and found > 0 then
-				-- R15 mesh swap fully blocked → overlay
-				if not KorbloxOverlay or not KorbloxOverlay.Parent then
-					BuildOverlayKorblox(c)
+				else
+					meshOk = meshOk + 1
+					if partName == "RightFoot" then p.Transparency = 1 end
 				end
 			end
+		end
+
+		local r6 = c:FindFirstChild("Right Leg")
+		if r6 and r6:IsA("BasePart") then
+			found = found + 1
+		end
+
+		-- If mesh swap didn't land (or R6 only), use welded overlay aligned to bones
+		if meshOk == 0 then
+			if not KorbloxOverlay or not KorbloxOverlay.Parent then
+				if BuildOverlayKorblox(c) then
+					found = found + 1
+				end
+			end
+		else
+			-- mesh swap worked — drop any leftover overlay
+			ClearKorbloxOverlay()
 		end
 	end
 	return found
@@ -1955,21 +1974,35 @@ RS.Heartbeat:Connect(function(dt)
 end)
 
 -- ---------- Spectator detection (accurate count) ----------
--- Counts players who are actually spectating YOU.
--- Priority: ObjectValue / attribute target pointing at LocalPlayer or character,
--- then bool "is spectating" only when no target keys exist, then Spectator team
--- without a live character.
+-- ONLY counts players whose spectate target is YOU (in-match watchers).
+-- Lobby players are never counted, even if they have no character or sit on a Lobby team.
 local SpecSeen = {}
 
-local function SpecKey(k)
+local function isTargetKey(k)
 	k = tostring(k):lower()
+	-- keys that hold WHO they are watching (Instance / name / userid)
 	return k:find("spectat", 1, true)
 		or k:find("watching", 1, true)
 		or k:find("observ", 1, true)
-		or k:find("camera", 1, true)
 		or k:find("viewtarget", 1, true)
 		or k:find("spectarget", 1, true)
-		or k:find("spectating", 1, true)
+		or k:find("camtarget", 1, true)
+		or k:find("follow", 1, true)
+		or k == "target"
+		or k == "subject"
+		or k == "camera"
+		or k == "cam"
+end
+
+local function isBoolSpectateKey(k)
+	k = tostring(k):lower()
+	return k == "isspectating"
+		or k == "spectating"
+		or k == "inspecate"
+		or k == "inspec"
+		or k == "iswatching"
+		or k == "watching"
+		or k:find("isspectat", 1, true)
 end
 
 local function RefersToMe(v)
@@ -1978,123 +2011,107 @@ local function RefersToMe(v)
 		if v == LP then return true end
 		local ch = LP.Character
 		if ch and (v == ch or v:IsDescendantOf(ch)) then return true end
-		-- some games store UserId as NumberValue / IntValue parented under player
 		if v:IsA("Player") and v == LP then return true end
 		return false
 	elseif tv == "string" then
 		local s = v:lower()
+		if s == "" or s == "nil" or s == "none" or s == "null" then return false end
 		return s == LP.Name:lower()
 			or s == (LP.DisplayName or ""):lower()
 			or s == tostring(LP.UserId)
 	elseif tv == "number" then
-		return v == LP.UserId
+		return v == LP.UserId and v ~= 0
 	end
 	return false
 end
 
-local function ReadSpectate(p)
-	local res = {
-		watchingMe = false,
-		isSpectating = false,
-		hasAnyTarget = false,
-		noCharacter = (p.Character == nil),
-	}
+-- true only if this player is actively watching LocalPlayer right now
+local function IsWatchingMe(p)
+	if p == LP then return false end
 
-	-- team named spectator / lobby / dead
+	-- skip obvious lobby occupants: alive character standing in a Lobby team
 	if p.Team then
 		local tn = tostring(p.Team.Name):lower()
-		if tn:find("spectat", 1, true) or tn:find("lobby", 1, true) or tn:find("dead", 1, true) then
-			res.isSpectating = true
-		end
-	end
-
-	local function scanKey(key, val)
-		if not SpecKey(key) then return end
-		local id = p.Name .. "." .. tostring(key)
-		if not SpecSeen[id] then
-			SpecSeen[id] = true
-			print("[BZX Spectator]", id, "=", val)
-		end
-		local tv = typeof(val)
-		if tv == "boolean" then
-			if val then res.isSpectating = true end
-		else
-			res.hasAnyTarget = true
-			if RefersToMe(val) then
-				res.watchingMe = true
+		if tn:find("lobby", 1, true) or tn:find("menu", 1, true) or tn:find("queue", 1, true) then
+			-- still allow if they explicitly target us (rare), otherwise ignore
+			local hasTarget = false
+			for k, v in pairs(p:GetAttributes()) do
+				if isTargetKey(k) and RefersToMe(v) then hasTarget = true break end
 			end
+			if not hasTarget then return false end
 		end
 	end
 
-	for k, v in pairs(p:GetAttributes()) do scanKey(k, v) end
+	local function checkVal(key, val)
+		if isTargetKey(key) and RefersToMe(val) then
+			local id = p.Name .. "." .. tostring(key)
+			if not SpecSeen[id] then
+				SpecSeen[id] = true
+				print("[BZX Spectator] watching me:", id, "=", val)
+			end
+			return true
+		end
+		return false
+	end
+
+	-- Player attributes
+	for k, v in pairs(p:GetAttributes()) do
+		if checkVal(k, v) then return true end
+	end
+
+	-- Value objects under Player
 	for _, ch in ipairs(p:GetChildren()) do
-		if ch:IsA("ValueBase") then
-			scanKey(ch.Name, ch.Value)
-		elseif ch:IsA("ObjectValue") or ch:IsA("StringValue") or ch:IsA("IntValue") or ch:IsA("NumberValue") or ch:IsA("BoolValue") then
-			scanKey(ch.Name, ch.Value)
+		if ch:IsA("ValueBase") or ch:IsA("ObjectValue") then
+			if checkVal(ch.Name, ch.Value) then return true end
 		end
 	end
 
+	-- Character attributes (dead body / spectator avatar)
 	local c = p.Character
 	if c then
-		for k, v in pairs(c:GetAttributes()) do scanKey(k, v) end
-		-- humanoid sometimes carries a spectate flag
+		for k, v in pairs(c:GetAttributes()) do
+			if checkVal(k, v) then return true end
+		end
 		local hum = c:FindFirstChildOfClass("Humanoid")
 		if hum then
-			for k, v in pairs(hum:GetAttributes()) do scanKey(k, v) end
+			for k, v in pairs(hum:GetAttributes()) do
+				if checkVal(k, v) then return true end
+			end
+			-- dead + health 0 is not enough by itself (lobby can be weird);
+			-- only count if a target key also points at us (already handled above)
 		end
-	else
-		-- no character often means they are in spectate mode in these games
-		res.isSpectating = true
 	end
 
-	-- PlayerGui / replicated values some games put under Player
-	local pg = p:FindFirstChild("PlayerGui")
-	if pg then
-		for _, d in ipairs(pg:GetDescendants()) do
-			if d:IsA("ValueBase") and SpecKey(d.Name) then
-				scanKey(d.Name, d.Value)
+	-- Replicated folder often used by these games
+	for _, folderName in ipairs({"Data", "Stats", "Status", "PlayerData", "Info", "Values"}) do
+		local folder = p:FindFirstChild(folderName)
+		if folder then
+			for _, d in ipairs(folder:GetDescendants()) do
+				if d:IsA("ValueBase") or d:IsA("ObjectValue") then
+					if checkVal(d.Name, d.Value) then return true end
+				end
+			end
+			for k, v in pairs(folder:GetAttributes()) do
+				if checkVal(k, v) then return true end
 			end
 		end
 	end
 
-	return res
+	return false
 end
 
 task.spawn(function()
 	while true do
 		if S.Spectator then
-			local watchingMe = 0
-			local spectatingState = 0
-			local anyHasTarget = false
-
+			local cnt = 0
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= LP then
-					local ok, r = pcall(ReadSpectate, p)
-					if ok and r then
-						if r.watchingMe then
-							watchingMe = watchingMe + 1
-						end
-						if r.isSpectating or r.noCharacter then
-							spectatingState = spectatingState + 1
-						end
-						if r.hasAnyTarget then
-							anyHasTarget = true
-						end
+					local ok, watching = pcall(IsWatchingMe, p)
+					if ok and watching then
+						cnt = cnt + 1
 					end
 				end
 			end
-
-			-- If the game exposes a target (who they are watching), only count
-			-- people whose target is YOU. Otherwise fall back to players in a
-			-- spectating state / without a character.
-			local cnt
-			if anyHasTarget or watchingMe > 0 then
-				cnt = watchingMe
-			else
-				cnt = spectatingState
-			end
-
 			SpecLabel.Text = "Spectators: " .. tostring(cnt)
 			SpecLabel.Visible = true
 			Spec.Visible = true
@@ -2102,7 +2119,7 @@ task.spawn(function()
 			SpecLabel.Visible = false
 			Spec.Visible = false
 		end
-		task.wait(0.5)
+		task.wait(0.45)
 	end
 end)
 
