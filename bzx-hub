@@ -1565,9 +1565,28 @@ local function getAimTarget()
 	return best
 end
 
+local function isInLobby()
+	-- Team Lobby/Menu/Queue
+	if LP.Team then
+		local tn = tostring(LP.Team.Name):lower()
+		if tn:find("lobby", 1, true) or tn:find("menu", 1, true) or tn:find("queue", 1, true) then
+			return true
+		end
+	end
+	-- No living character → treat as lobby / between rounds
+	local c = LP.Character
+	local hum = c and c:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return true
+	end
+	return false
+end
+
 local function applyAimLock(dt)
 	if not S.AimLock then return end
 	if not m2Held then return end
+	-- disable entirely in lobby so camera can free-look
+	if isInLobby() then return end
 
 	local target = getAimTarget()
 	if not target then return end
@@ -1585,6 +1604,8 @@ end
 UIS.InputBegan:Connect(function(input, gp)
 	if gp then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		-- ignore M2 lock arming while in lobby
+		if isInLobby() then return end
 		m2Held = true
 	end
 end)
