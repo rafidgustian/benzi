@@ -1926,9 +1926,9 @@ UIS.InputBegan:Connect(function(i, p)
 		S.Speed = not S.Speed
 		Notif(S.Speed and "Speed ON" or "Speed OFF")
 	end
-	if i.KeyCode == Enum.KeyCode.N then
-		S.Speed = not S.Skill Check
-		Notif(S.Speed and "Perfect ON" or "Normal OFF")
+	i.KeyCode == Enum.KeyCode.N then
+		S.Perfect = not S.Perfect
+		Notif(S.Perfect and "Perfect" or "Normal")
 	end
 end)
 
