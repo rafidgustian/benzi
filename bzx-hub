@@ -1777,7 +1777,8 @@ local lastDebugPrint = 0
 local parryRemotes = nil
 
 local function parryRange()
-	return 3.6 + (S.CircleSize * 1.8)
+	-- map circle slider to ~3–8 studs
+	return math.clamp(2.5 + (S.CircleSize * 0.9), 3, 8)
 end
 
 local function toolScore(name)
@@ -1831,20 +1832,19 @@ local function findParryGuiButton()
 	local best, bestS = nil, -1
 	for _, gui in ipairs(pg:GetDescendants()) do
 		if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-			local blob = (gui.Name .. " " .. (gui.Text or "") .. " " .. tostring(gui.Image or "")):lower()
+			local text = ""
+			pcall(function() text = gui.Text or "" end)
+			local image = ""
+			pcall(function() image = tostring(gui.Image or "") end)
+			local blob = (gui.Name .. " " .. text .. " " .. image):lower()
 			local s = 0
 			if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then s = 5
 			elseif blob:find("counter", 1, true) then s = 3
 			end
-			-- ability slots often named Ability1 / Skill1 / Item1 with a sword icon
-			if s == 0 and (blob:find("ability", 1, true) or blob:find("skill", 1, true) or blob:find("item", 1, true) or blob:find("slot", 1, true)) then
-				s = 1
-			end
 			if s > bestS then best, bestS = gui, s end
 		end
 	end
-	if bestS >= 3 then return best end
-	return bestS >= 1 and best or nil
+	return bestS >= 3 and best or nil
 end
 
 local dumpedInv = false
@@ -1882,133 +1882,35 @@ local function dumpInventoryOnce()
 	print("[BZX Parry] --- end dump ---")
 end
 
-local function cacheParryRemotes()
-	if parryRemotes then return parryRemotes end
-	parryRemotes = {}
-	local function interesting(n)
-		n = n:lower()
-		return n:find("parry", 1, true)
-			or n:find("dagger", 1, true)
-			or n:find("counter", 1, true)
-			or n:find("useitem", 1, true)
-			or n:find("use_item", 1, true)
-			or n:find("itemuse", 1, true)
-			or n:find("ability", 1, true)
-			or n:find("activate", 1, true)
-			or n:find("skill", 1, true)
-			or n == "use"
-			or n == "item"
-			or n == "action"
-	end
-	local function scan(root, depth)
-		if depth > 6 or not root then return end
-		for _, ch in ipairs(root:GetChildren()) do
-			if ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") or ch:IsA("BindableEvent") then
-				if interesting(ch.Name) then
-					table.insert(parryRemotes, ch)
-				end
-			end
-			if ch:IsA("Folder") or ch:IsA("Configuration") or ch.Name == "Remotes"
-				or ch.Name == "Events" or ch.Name == "Net" or ch.Name == "Network" then
-				scan(ch, depth + 1)
-			end
-		end
-	end
-	pcall(scan, game:GetService("ReplicatedStorage"), 0)
-	pcall(scan, LP:FindFirstChild("PlayerScripts"), 0)
-	pcall(scan, LP:FindFirstChild("PlayerGui"), 0)
-	return parryRemotes
+local function getParryRemote()
+	local rs = game:GetService("ReplicatedStorage")
+	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
+	if not items then return nil end
+	local folder = items:FindFirstChild("Parrying Dagger")
+	if not folder then return nil end
+	return folder:FindFirstChild("parry")
 end
 
-local dumpedRemotes = false
-local function dumpRemotesOnce()
-	if dumpedRemotes then return end
-	dumpedRemotes = true
-	print("[BZX Parry] --- remote dump ---")
-	local function walk(root, depth)
-		if depth > 5 or not root then return end
-		for _, ch in ipairs(root:GetChildren()) do
-			if ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") then
-				print(" ", ch.ClassName, ch:GetFullName())
-			end
-			if ch:IsA("Folder") or ch.Name == "Remotes" or ch.Name == "Events" then
-				walk(ch, depth + 1)
-			end
-		end
-	end
-	pcall(walk, game:GetService("ReplicatedStorage"), 0)
-	print("[BZX Parry] --- end remote dump ---")
-end
-
--- VD item ability: equipped in loadout, activated via hotbar / UseItem remote / LMB
 local function doParry()
-	if tick() - lastParry < 0.55 then return false end
+	if tick() - lastParry < 0.5 then return false end
 	lastParry = tick()
 
-	dumpRemotesOnce()
+	local remote = getParryRemote()
+	if not remote then
+		print("[BZX Parry] remote missing: Remotes.Items.Parrying Dagger.parry")
+		return false
+	end
 
-	local fired = false
-	local argsList = {
-		{"Parrying Dagger"},
-		{"ParryingDagger"},
-		{"parrying_dagger"},
-		{"Parry"},
-		{"parry"},
-		{"Dagger"},
-		{"Item"},
-		{1},
-		{},
-	}
-
-	for _, r in ipairs(cacheParryRemotes()) do
-		for _, args in ipairs(argsList) do
-			local ok = pcall(function()
-				if r:IsA("RemoteEvent") then
-					r:FireServer(table.unpack(args))
-				elseif r:IsA("RemoteFunction") then
-					r:InvokeServer(table.unpack(args))
-				elseif r:IsA("BindableEvent") then
-					r:Fire(table.unpack(args))
-				end
-			end)
-			if ok then fired = true end
+	-- exact VD parry remote only
+	local ok, err = pcall(function()
+		if remote:IsA("RemoteEvent") then
+			remote:FireServer()
+		elseif remote:IsA("RemoteFunction") then
+			remote:InvokeServer()
 		end
-		print("[BZX Parry] tried remote", r:GetFullName())
-	end
-
-	-- click the in-match ability slot (bottom-left sword icon)
-	local guiBtn = findParryGuiButton()
-	if guiBtn then
-		pcall(function()
-			local vim = game:GetService("VirtualInputManager")
-			local pos = guiBtn.AbsolutePosition
-			local size = guiBtn.AbsoluteSize
-			local x = pos.X + size.X * 0.5
-			local y = pos.Y + size.Y * 0.5
-			-- Gui inset: AbsolutePosition is already screen-space for most executors
-			vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-			task.wait(0.02)
-			vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-		end)
-		pcall(function() guiBtn:Activate() end)
-		fired = true
-		print("[BZX Parry] clicked gui", guiBtn:GetFullName())
-	end
-
-	-- single controlled LMB (item bind in VD) — only once per cooldown, not spam
-	pcall(function()
-		local vim = game:GetService("VirtualInputManager")
-		local cam = workspace.CurrentCamera
-		local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
-		local x, y = vp.X * 0.5, vp.Y * 0.55
-		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-		task.wait(0.02)
-		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
 	end)
-	fired = true
-
-	print("[BZX Parry] FIRE vd-item fired=", tostring(fired))
-	return fired
+	print("[BZX Parry] FIRE Parrying Dagger.parry ok=", tostring(ok), err and tostring(err) or "")
+	return ok
 end
 
 local function isSurvivorTeam(plr)
@@ -2038,7 +1940,8 @@ end
 
 local function shouldParry(info, myHRP, sens)
 	local dist = info.dist
-	local range = parryRange()
+	-- hard cap — never parry beyond 8 studs even if circle is huge
+	local range = math.min(parryRange(), 8)
 	if dist > range then return false end
 
 	local toMe = (myHRP.Position - info.hrp.Position)
@@ -2057,12 +1960,11 @@ local function shouldParry(info, myHRP, sens)
 	local closing = 0
 	if prev then closing = prev - dist end
 
-	-- stricter: must be closing OR clearly facing, not just standing nearby
-	local closeBand = math.clamp(1.8 + sens * 0.12, 1.8, 3.2)
-	if dist <= closeBand and facing >= 0.35 then
+	local closeBand = math.clamp(2.0 + sens * 0.1, 2.0, 3.5)
+	if dist <= closeBand then
 		return true, "close"
 	end
-	if facing >= 0.55 and closing > 0.08 and dist <= range * 0.9 then
+	if facing >= 0.45 and closing > 0.06 and dist <= range then
 		return true, "approach"
 	end
 	return false, nil
