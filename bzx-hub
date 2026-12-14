@@ -911,10 +911,10 @@ end
 
 local function BuildKiller()
 	Clear()
-	Section("AIM LOCK — M2 HIDDEN")
+	Section("AIM LOCK — HIDDEN ONLY")
 	Toggle("Aim Lock", S.AimLock, function(v)
 		S.AimLock = v
-		Notif(v and "Aim Lock ON" or "Aim Lock OFF")
+		Notif(v and "Aim Lock ON (Hidden)" or "Aim Lock OFF")
 	end)
 	Slider("Smoothness", 1, 20, S.AimSmooth, function(v) S.AimSmooth = v end)
 	Slider("FOV", 30, 360, S.AimFOV, function(v) S.AimFOV = v end)
@@ -1207,6 +1207,7 @@ local function ClearKorbloxOverlay()
 				sm.TextureId = OrigLegMesh.TextureId
 				sm.MeshType = OrigLegMesh.MeshType
 				sm.Scale = OrigLegMesh.Scale
+				sm.Offset = OrigLegMesh.Offset or Vector3.zero
 			end)
 		end
 		leg.Transparency = 0
@@ -1244,6 +1245,7 @@ local function EnforceKorbloxR6(c)
 			TextureId = sm.TextureId,
 			MeshType = sm.MeshType,
 			Scale = sm.Scale,
+			Offset = sm.Offset,
 		}
 	end
 
@@ -1252,6 +1254,8 @@ local function EnforceKorbloxR6(c)
 		sm.MeshId = "rbxassetid://" .. KORBLOX_R6_MESH
 		sm.TextureId = "rbxassetid://" .. KORBLOX_R6_TEX
 		sm.Scale = Vector3.new(1, 1, 1)
+		-- slightly lower so the mesh hangs under the hip, not into the torso
+		sm.Offset = Vector3.new(0, -0.32, 0)
 	end)
 
 	if ok and tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) then
@@ -1566,14 +1570,12 @@ local function getAimTarget()
 end
 
 local function isInLobby()
-	-- Team Lobby/Menu/Queue
 	if LP.Team then
 		local tn = tostring(LP.Team.Name):lower()
 		if tn:find("lobby", 1, true) or tn:find("menu", 1, true) or tn:find("queue", 1, true) then
 			return true
 		end
 	end
-	-- No living character → treat as lobby / between rounds
 	local c = LP.Character
 	local hum = c and c:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then
@@ -1582,20 +1584,107 @@ local function isInLobby()
 	return false
 end
 
+-- true only when local player is the Killer (not survivor / lobby)
+local function isLocalKiller()
+	if isInLobby() then return false end
+	if LP.Team then
+		local tn = tostring(LP.Team.Name):lower()
+		if tn:find("survivor", 1, true) or tn:find("innocent", 1, true) or tn:find("civilian", 1, true) then
+			return false
+		end
+		if tn:find("killer", 1, true) or tn:find("murder", 1, true) or tn:find("hunter", 1, true) then
+			return true
+		end
+	end
+	-- tool / backpack fallback (killer kits often include Hidden / weapon names)
+	local function scanTools(container)
+		if not container then return false end
+		for _, t in ipairs(container:GetChildren()) do
+			if t:IsA("Tool") then
+				local n = t.Name:lower()
+				if n:find("hidden", 1, true)
+					or n:find("butcher", 1, true)
+					or n:find("veil", 1, true)
+					or n:find("abyss", 1, true)
+					or n:find("killer", 1, true) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	if scanTools(LP.Character) or scanTools(LP:FindFirstChild("Backpack")) then
+		return true
+	end
+	return false
+end
+
+-- Hidden ability active / equipped (only then may Aim Lock run)
+local function isHiddenActive()
+	local c = LP.Character
+	if not c then return false end
+
+	local tool = c:FindFirstChildOfClass("Tool")
+	if tool then
+		local n = tool.Name:lower()
+		if n:find("hidden", 1, true) then return true end
+	end
+
+	local function hasHiddenFlag(inst)
+		if not inst then return false end
+		local ok, attrs = pcall(function() return inst:GetAttributes() end)
+		if ok and attrs then
+			for k, v in pairs(attrs) do
+				local kl = tostring(k):lower()
+				if kl:find("hidden", 1, true) then
+					if v == true or v == 1 or tostring(v):lower() == "active" or tostring(v):lower() == "true" then
+						return true
+					end
+				end
+			end
+		end
+		for _, ch in ipairs(inst:GetChildren()) do
+			if ch:IsA("ValueBase") or ch:IsA("ObjectValue") then
+				local n = ch.Name:lower()
+				if n:find("hidden", 1, true) then
+					local v = ch.Value
+					if v == true or v == 1 or (type(v) == "string" and v:lower() == "active") then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	if hasHiddenFlag(LP) or hasHiddenFlag(c) then return true end
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if hasHiddenFlag(hum) then return true end
+
+	return false
+end
+
+local function canUseAimLock()
+	if not S.AimLock then return false end
+	if isInLobby() then return false end
+	if not isLocalKiller() then return false end
+	if not isHiddenActive() then return false end
+	return true
+end
+
 local function applyAimLock(dt)
-	if not S.AimLock then return end
+	if not canUseAimLock() then
+		m2Held = false
+		return
+	end
 	if not m2Held then return end
-	-- disable entirely in lobby so camera can free-look
-	if isInLobby() then return end
 
 	local target = getAimTarget()
 	if not target then return end
 
 	local camPos = Cam.CFrame.Position
 	local goal = CFrame.lookAt(camPos, target.Position)
-	-- higher smoothness → smaller step → smoother
 	local smooth = math.clamp(S.AimSmooth, 1, 20)
-	-- map 1..20 → alpha factor; dt-scaled so frame-rate independent
 	local speed = (21 - smooth) * 0.55
 	local alpha = math.clamp(dt * speed, 0, 1)
 	Cam.CFrame = Cam.CFrame:Lerp(goal, alpha)
@@ -1604,8 +1693,10 @@ end
 UIS.InputBegan:Connect(function(input, gp)
 	if gp then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
-		-- ignore M2 lock arming while in lobby
-		if isInLobby() then return end
+		if not canUseAimLock() then
+			m2Held = false
+			return
+		end
 		m2Held = true
 	end
 end)
