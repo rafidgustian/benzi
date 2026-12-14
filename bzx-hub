@@ -1769,62 +1769,15 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 -- ---------- Auto Parry (Survivor) ----------
+-- VD often does NOT replicate killer AnimationTracks to other clients.
+-- Primary: proximity + facing + closing-speed prediction inside the circle.
 local lastParry = 0
-local seenParryAnims = {}
-local parryKeywords = {
-	"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop",
-	"melee", "cleave", "hit", "m1", "m2", "slash1", "slash2", "swing1", "swing2",
-	"basic", "heavy", "light", "combo", "smite", "bash", "thrust", "swipe",
-	"claw", "bite", "rip", "execute", "ability", "skill", "weapon", "knife",
-	"bat", "axe", "hammer", "shank", "cut", "slice", "overhead", "side",
-}
-local parryIgnore = {
-	"idle", "walk", "run", "jump", "fall", "land", "emote", "dance", "wave",
-	"equip", "unequip", "reload", "interact", "repair", "generator", "gen",
-	"vault", "climb", "crouch", "stun", "hitreact", "hurt", "death", "downed",
-	"crawl", "heal", "bandage", "carry", "hook", "struggle", "lobby",
-}
+local lastKillerDist = {}
+local lastDebugPrint = 0
+local parryRemotes = nil
 
-local function getAnimator(hum)
-	if not hum then return nil end
-	local a = hum:FindFirstChildOfClass("Animator")
-	if a then return a end
-	for _, d in ipairs(hum:GetDescendants()) do
-		if d:IsA("Animator") then return d end
-	end
-	local char = hum.Parent
-	if char then
-		for _, d in ipairs(char:GetDescendants()) do
-			if d:IsA("Animator") then return d end
-		end
-	end
-	return nil
-end
-
-local function isAttackAnim(track, loose)
-	if not track or not track.IsPlaying then return false end
-	local name = (track.Name or ""):lower()
-	local anim = track.Animation
-	local aid = anim and tostring(anim.AnimationId or ""):lower() or ""
-	local blob = name .. " " .. aid
-	for _, w in ipairs(parryIgnore) do
-		if blob:find(w, 1, true) then return false end
-	end
-	for _, w in ipairs(parryKeywords) do
-		if blob:find(w, 1, true) then return true end
-	end
-	-- loose / high sens: any short non-locomotion clip counts as swing
-	if loose then
-		local len = track.Length or 0
-		if len > 0.15 and len < 2.8 then
-			return true
-		end
-		-- unknown length but weight high = action
-		if (track.WeightCurrent or 0) > 0.4 and len == 0 then
-			return true
-		end
-	end
-	return false
+local function parryRange()
+	return 3.6 + (S.CircleSize * 1.8)
 end
 
 local function findParryTool()
@@ -1832,53 +1785,52 @@ local function findParryTool()
 	if not char then return nil end
 	local function score(t)
 		local n = t.Name:lower()
-		if n:find("parry", 1, true) then return 3 end
-		if n:find("dagger", 1, true) then return 3 end
+		if n:find("parry", 1, true) then return 4 end
+		if n:find("dagger", 1, true) then return 4 end
 		if n:find("knife", 1, true) or n:find("blade", 1, true) then return 2 end
 		if n:find("sword", 1, true) or n:find("weapon", 1, true) then return 1 end
 		return 0
 	end
-	local best, bestS = nil, 0
+	local best, bestS = nil, -1
 	local function consider(t)
-		if not t:IsA("Tool") then return end
-		local s = score(t)
-		if s > bestS then best, bestS = t, s end
+		if t:IsA("Tool") then
+			local s = score(t)
+			if s > bestS then best, bestS = t, s end
+		end
 	end
 	for _, t in ipairs(char:GetChildren()) do consider(t) end
 	local bp = LP:FindFirstChild("Backpack")
 	if bp then for _, t in ipairs(bp:GetChildren()) do consider(t) end end
-	-- last resort: any equipped tool
-	if not best then
-		for _, t in ipairs(char:GetChildren()) do
-			if t:IsA("Tool") then return t end
-		end
+	if best then return best end
+	for _, t in ipairs(char:GetChildren()) do
+		if t:IsA("Tool") then return t end
 	end
-	return best
+	return nil
 end
 
-local function pressParryInput()
-	-- mouse left (common bind) + VirtualInputManager fallback
-	pcall(function()
-		if mouse1click then mouse1click() end
-	end)
-	pcall(function()
-		local vim = game:GetService("VirtualInputManager")
-		vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-		task.wait()
-		vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-	end)
-	-- common keybinds
-	pcall(function()
-		local vim = game:GetService("VirtualInputManager")
-		for _, key in ipairs({Enum.KeyCode.F, Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R}) do
-			vim:SendKeyEvent(true, key, false, game)
-			vim:SendKeyEvent(false, key, false, game)
+local function cacheParryRemotes()
+	if parryRemotes then return parryRemotes end
+	parryRemotes = {}
+	local function scan(root, depth)
+		if depth > 5 or not root then return end
+		for _, ch in ipairs(root:GetChildren()) do
+			local n = ch.Name:lower()
+			if (ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") or ch:IsA("BindableEvent"))
+				and (n:find("parry", 1, true) or n:find("dagger", 1, true) or n:find("counter", 1, true)) then
+				table.insert(parryRemotes, ch)
+			end
+			if ch:IsA("Folder") or ch.Name == "Remotes" or ch.Name == "Events" then
+				scan(ch, depth + 1)
+			end
 		end
-	end)
+	end
+	pcall(scan, game:GetService("ReplicatedStorage"), 0)
+	pcall(scan, LP:FindFirstChild("PlayerScripts"), 0)
+	return parryRemotes
 end
 
 local function doParry()
-	if tick() - lastParry < 0.2 then return false end
+	if tick() - lastParry < 0.18 then return false end
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then return false end
@@ -1887,112 +1839,136 @@ local function doParry()
 	if tool then
 		if tool.Parent ~= char then
 			pcall(function() hum:EquipTool(tool) end)
-			task.wait(0.03)
 		end
 		pcall(function() tool:Activate() end)
+		for _, d in ipairs(tool:GetDescendants()) do
+			if d:IsA("RemoteEvent") then pcall(function() d:FireServer() end) end
+			if d:IsA("BindableEvent") then pcall(function() d:Fire() end) end
+		end
 	end
-	pressParryInput()
+
+	for _, r in ipairs(cacheParryRemotes()) do
+		pcall(function()
+			if r:IsA("RemoteEvent") then r:FireServer()
+			elseif r:IsA("RemoteFunction") then r:InvokeServer()
+			elseif r:IsA("BindableEvent") then r:Fire()
+			end
+		end)
+	end
+
+	pcall(function()
+		if mouse1click then mouse1click() end
+	end)
+	pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(400, 300)
+		local x, y = vp.X * 0.5, vp.Y * 0.5
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+
 	lastParry = tick()
+	print("[BZX Parry] FIRE tool=", tool and tool.Name or "none")
 	return true
 end
 
-local function parryRange()
-	return 3.6 + (S.CircleSize * 1.8)
+local function isSurvivorTeam(plr)
+	if not plr.Team then return false end
+	local tn = tostring(plr.Team.Name):lower()
+	return tn:find("survivor", 1, true) or tn:find("innocent", 1, true) or tn:find("civilian", 1, true)
+end
+
+local function getKillerCandidate(myHRP, range)
+	local best, bestDist = nil, range
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr == LP then continue end
+		if isSurvivorTeam(plr) then continue end
+		local char = plr.Character
+		if not char then continue end
+		local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum or hum.Health <= 0 then continue end
+		local dist = (hrp.Position - myHRP.Position).Magnitude
+		if dist <= bestDist then
+			bestDist = dist
+			best = {plr = plr, hrp = hrp, hum = hum, dist = dist, char = char}
+		end
+	end
+	return best
+end
+
+local function shouldParry(info, myHRP, sens)
+	local dist = info.dist
+	local range = parryRange()
+	if dist > range then return false end
+
+	local toMe = (myHRP.Position - info.hrp.Position)
+	local flat = Vector3.new(toMe.X, 0, toMe.Z)
+	local facing = 0
+	if flat.Magnitude > 0.05 then
+		local look = info.hrp.CFrame.LookVector
+		local lookFlat = Vector3.new(look.X, 0, look.Z)
+		if lookFlat.Magnitude > 0.05 then
+			facing = lookFlat.Unit:Dot(flat.Unit)
+		end
+	end
+	local minFace = 0.15 + ((10 - sens) * 0.04)
+
+	local prev = lastKillerDist[info.plr]
+	lastKillerDist[info.plr] = dist
+	local closing = 0
+	if prev then closing = prev - dist end
+
+	if dist <= math.clamp(2.2 + sens * 0.15, 2.2, 4.0) then
+		return true, "close"
+	end
+	if facing >= minFace and closing > 0.02 then
+		return true, "approach"
+	end
+	if facing >= 0.65 and dist <= range * 0.85 then
+		return true, "face"
+	end
+	if sens >= 8 and dist <= range * 0.7 then
+		return true, "sens"
+	end
+	return false, nil
 end
 
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.2 then return end
+	if tick() - lastParry < 0.18 then return end
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
 
 	local range = parryRange()
 	local sens = math.clamp(S.ParrySens, 1, 10)
-	local loose = sens >= 5
+	local info = getKillerCandidate(myHRP, range)
 
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr == LP then continue end
-		-- skip obvious fellow survivors only when team is explicit
-		if plr.Team then
-			local tn = tostring(plr.Team.Name):lower()
-			if tn:find("survivor", 1, true) or tn:find("innocent", 1, true) then
-				continue
-			end
+	if not info then
+		if tick() - lastDebugPrint > 2 then
+			lastDebugPrint = tick()
+			print("[BZX Parry] no killer in range", string.format("%.1f", range))
 		end
+		return
+	end
 
-		local char = plr.Character
-		if not char then continue end
-		local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		if not hrp or not hum or hum.Health <= 0 then continue end
+	if tick() - lastDebugPrint > 1 then
+		lastDebugPrint = tick()
+		local tool = findParryTool()
+		print(string.format(
+			"[BZX Parry] target=%s dist=%.1f range=%.1f tool=%s",
+			info.plr.Name, info.dist, range, tool and tool.Name or "NONE"
+		))
+	end
 
-		local dist = (hrp.Position - myHRP.Position).Magnitude
-		if dist > range then continue end
-
-		local animator = getAnimator(hum)
-		if not animator then continue end
-
-		local tracks = animator:GetPlayingAnimationTracks()
-		for _, track in ipairs(tracks) do
-			-- one-time debug so you can see real anim names in F9
-			local key = plr.Name .. ":" .. tostring(track.Name)
-			if not seenParryAnims[key] then
-				seenParryAnims[key] = true
-				print(string.format(
-					"[BZX Parry] %s anim=\"%s\" len=%.2f t=%.2f w=%.2f dist=%.1f",
-					plr.Name, tostring(track.Name), track.Length or 0,
-					track.TimePosition or 0, track.WeightCurrent or 0, dist
-				))
-			end
-
-			if isAttackAnim(track, loose) then
-				if doParry() then return end
-			end
-		end
-
-		-- very close + killer has a tool out → treat as windup risk
-		if dist <= math.min(range, 6) then
-			local tool = char:FindFirstChildOfClass("Tool")
-			if tool and loose then
-				if doParry() then return end
-			end
-		end
+	local ok, reason = shouldParry(info, myHRP, sens)
+	if ok then
+		print("[BZX Parry] trigger:", reason)
+		doParry()
 	end
 end
-
--- Instant react when a nearby character starts an animation
-local function hookParryAnimator(plr)
-	if plr == LP then return end
-	local function onChar(char)
-		task.defer(function()
-			local hum = char:WaitForChild("Humanoid", 5)
-			if not hum then return end
-			local animator = getAnimator(hum)
-			if not animator then return end
-			animator.AnimationPlayed:Connect(function(track)
-				if not S.AutoParry then return end
-				if tick() - lastParry < 0.2 then return end
-				local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-				local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
-				if not myHRP or not hrp then return end
-				if (hrp.Position - myHRP.Position).Magnitude > parryRange() then return end
-				if plr.Team then
-					local tn = tostring(plr.Team.Name):lower()
-					if tn:find("survivor", 1, true) or tn:find("innocent", 1, true) then return end
-				end
-				local loose = S.ParrySens >= 5
-				if isAttackAnim(track, loose) then
-					doParry()
-				end
-			end)
-		end)
-	end
-	if plr.Character then onChar(plr.Character) end
-	plr.CharacterAdded:Connect(onChar)
-end
-for _, p in ipairs(Players:GetPlayers()) do hookParryAnimator(p) end
-Players.PlayerAdded:Connect(hookParryAnimator)
 
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
