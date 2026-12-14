@@ -16,11 +16,13 @@ local S = {
 	Stretch = false, StretchVal = 0.75,
 	FOVStretch = false, FOV = 90,
 	AutoSkill = false, Perfect = true,
-	Spectator = true, Speed = false, SpeedVal = 16,
+	Spectator = false, Speed = false, SpeedVal = 16,
 	Fly = false, FlySpeed = 50,
 	Particles = false, Graphics = false, Shadows = false,
 	FPSUnlock = false, FPSCap = 0,
 	PotatoMode = false,
+	Bright = false,
+	BrightVal = 2,
 	DBDMovement = false,
 	DBDIntensity = 0.35,
 	RedLight = false,
@@ -30,14 +32,17 @@ local S = {
 	Cursor = true,
 	Panel = true,
 
+	-- Survivor: Auto Parry + range circle
+	AutoParry = false,
+	ParrySens = 6,
 	Circle = false,
 	CircleSize = 5,
 
 	-- Killer: Aim Lock (M2 Hidden)
 	AimLock = false,
-	AimSmooth = 8,   -- 1 = snappy, 20 = very smooth
-	AimFOV = 180,    -- degrees; target must be inside this cone
-	AimPart = "Head", -- Head | HumanoidRootPart
+	AimSmooth = 8,
+	AimFOV = 180,
+	AimPart = "Head",
 }
 
 local flying, flyBV, flyBG = false, nil, nil
@@ -309,6 +314,8 @@ SpecLabel.TextSize = 12
 SpecLabel.Font = Enum.Font.GothamMedium
 SpecLabel.TextXAlignment = Enum.TextXAlignment.Left
 SpecLabel.Parent = Spec
+Spec.Visible = false
+SpecLabel.Visible = false
 
 -- ========== UI HELPERS ==========
 local function Row(name, h)
@@ -887,6 +894,10 @@ local function BuildPerf()
 	Toggle("FPS Unlocker", S.FPSUnlock, function(v) S.FPSUnlock = v ApplyPerf() end)
 	Slider("FPS Cap (0=Unlim)", 0, 360, S.FPSCap, function(v) S.FPSCap = v ApplyPerf() end)
 
+	Section("BRIGHTNESS")
+	Toggle("Brightness", S.Bright, function(v) S.Bright = v ApplyBright() end)
+	Slider("Level", 1, 10, S.BrightVal, function(v) S.BrightVal = v if S.Bright then ApplyBright() end end)
+
 	Section("POTATO MODE")
 	Toggle("Potato Mode", S.PotatoMode, function(v) S.PotatoMode = v ApplyPerf() end)
 
@@ -899,12 +910,24 @@ local function BuildSkill()
 	Toggle("Enable", S.AutoSkill, function(v) S.AutoSkill = v end)
 	Toggle("Perfect Mode", S.Perfect, function(v) S.Perfect = v Notif(v and "Perfect" or "Normal") end)
 
-	Section("CIRCLE")
+	Section("OTHER")
+	Toggle("Spectator", S.Spectator, function(v) S.Spectator = v Spec.Visible = v SpecLabel.Visible = v end)
+
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildSurvivor()
+	Clear()
+	Section("AUTO PARRY")
+	Toggle("Auto Parry", S.AutoParry, function(v)
+		S.AutoParry = v
+		Notif(v and "Auto Parry ON" or "Auto Parry OFF")
+	end)
+	Slider("Sensitivity", 1, 10, S.ParrySens, function(v) S.ParrySens = v end)
+
+	Section("PARRY RANGE")
 	Toggle("Circle", S.Circle, function(v) S.Circle = v end)
 	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
-
-	Section("OTHER")
-	Toggle("Spectator", S.Spectator, function(v) S.Spectator = v Spec.Visible = v end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
@@ -1077,6 +1100,7 @@ local function Tab(txt, y, name, icon)
 		elseif name == "C" then CurrentBuild = BuildCamera
 		elseif name == "P" then CurrentBuild = BuildPerf
 		elseif name == "S" then CurrentBuild = BuildSkill
+		elseif name == "U" then CurrentBuild = BuildSurvivor
 		elseif name == "K" then CurrentBuild = BuildKiller
 		elseif name == "G" then CurrentBuild = BuildConfig end
 		CurrentBuild()
@@ -1089,8 +1113,9 @@ SetActiveTab(Tab("Visuals", 46, "V", "👁"))
 Tab("Camera", 90, "C", "🎥")
 Tab("Performance", 134, "P", "⚙")
 Tab("Skill", 178, "S", "⚔")
-Tab("Killer", 222, "K", "🗡")
-Tab("Config", 266, "G", "💾")
+Tab("Survivor", 222, "U", "🛡")
+Tab("Killer", 266, "K", "🗡")
+Tab("Config", 310, "G", "💾")
 
 -- ========== FUNCTIONS ==========
 function Notif(t)
@@ -1127,6 +1152,45 @@ function Notif(t)
 	end)
 end
 
+local OrigLighting = nil
+local function SaveLightingOnce()
+	if OrigLighting then return end
+	OrigLighting = {
+		Brightness = Lighting.Brightness,
+		Ambient = Lighting.Ambient,
+		OutdoorAmbient = Lighting.OutdoorAmbient,
+		ExposureCompensation = Lighting.ExposureCompensation,
+		ClockTime = Lighting.ClockTime,
+		FogEnd = Lighting.FogEnd,
+	}
+end
+
+function ApplyBright()
+	SaveLightingOnce()
+	if not S.Bright then
+		if OrigLighting then
+			pcall(function()
+				Lighting.Brightness = OrigLighting.Brightness
+				Lighting.Ambient = OrigLighting.Ambient
+				Lighting.OutdoorAmbient = OrigLighting.OutdoorAmbient
+				Lighting.ExposureCompensation = OrigLighting.ExposureCompensation
+			end)
+		end
+		return
+	end
+	-- graphics brightness (not a white overlay): lift ambient + exposure
+	local t = math.clamp(S.BrightVal, 1, 10)
+	local amb = 0.25 + (t * 0.08)
+	local bri = 1 + (t * 0.35)
+	local exp = (t - 1) * 0.22
+	pcall(function()
+		Lighting.Brightness = bri
+		Lighting.Ambient = Color3.new(amb, amb, amb)
+		Lighting.OutdoorAmbient = Color3.new(amb * 0.9, amb * 0.9, amb * 0.9)
+		Lighting.ExposureCompensation = exp
+	end)
+end
+
 function ApplyPerf()
 	for _, o in pairs(workspace:GetDescendants()) do
 		if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("Beam") then
@@ -1150,14 +1214,14 @@ function ApplyPerf()
 			pcall(function() setfpscap(999) end)
 		end)
 	end
+	ApplyBright()
 end
 
 -- ---------- Headless / Korblox (R6 only) ----------
--- R6: modify SpecialMesh on "Right Leg" in-place. No floating overlay.
--- Mesh 101851696 + texture 101851254 = classic full Korblox leg shape.
+-- Classic R6 Korblox Deathspeaker leg (full bone mesh, no offset separation).
 local KORBLOX_R6_MESH = "101851696"
 local KORBLOX_R6_TEX  = "101851254"
-local OrigLegMesh = nil -- {MeshId, TextureId, MeshType, Scale}
+local OrigLegMesh = nil
 
 local function Remember(inst, tag)
 	if not OrigVis[inst] then
@@ -1251,20 +1315,19 @@ local function EnforceKorbloxR6(c)
 
 	local ok = pcall(function()
 		sm.MeshType = Enum.MeshType.FileMesh
-		sm.MeshId = "rbxassetid://" .. KORBLOX_R6_MESH
-		sm.TextureId = "rbxassetid://" .. KORBLOX_R6_TEX
+		sm.MeshId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_MESH
+		sm.TextureId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_TEX
 		sm.Scale = Vector3.new(1, 1, 1)
-		-- slightly lower so the mesh hangs under the hip, not into the torso
-		sm.Offset = Vector3.new(0, -0.32, 0)
+		sm.Offset = Vector3.new(0, 0, 0)
 	end)
 
-	if ok and tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) then
+	if ok and (tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) or tostring(sm.MeshId):find("101851696", 1, true)) then
 		leg.Transparency = 0
 		leg.LocalTransparencyModifier = 0
 		return true
 	end
 
-	-- 2) CharacterMesh fallback (R6 body-part mesh layer)
+	-- fallback: CharacterMesh layer (same classic id)
 	local existing = c:FindFirstChild("BZX_KorbloxCM")
 	if not existing then
 		local cm = Instance.new("CharacterMesh")
@@ -1274,7 +1337,6 @@ local function EnforceKorbloxR6(c)
 		pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_R6_TEX) or 0 end)
 		cm.Parent = c
 	end
-	-- hide default leg block so CharacterMesh shows
 	leg.Transparency = 1
 	leg.LocalTransparencyModifier = 1
 	return true
@@ -1706,6 +1768,134 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
+-- ---------- Auto Parry (Survivor) ----------
+local lastParry = 0
+local parryKeywords = {
+	"attack", "swing", "slash", "strike", "stab", "lunge", "punch", "chop",
+	"melee", "cleave", "hit", "m1", "slash1", "slash2", "swing1", "swing2",
+	"basic", "heavy", "light", "combo", "smite", "bash", "thrust", "swipe",
+	"claw", "bite", "rip", "execute", "ability",
+}
+local parryIgnore = {
+	"idle", "walk", "run", "jump", "fall", "land", "emote", "dance",
+	"parry", "block", "equip", "unequip", "reload", "interact", "repair",
+	"gen", "vault", "climb", "crouch", "stun", "hitreact", "hurt", "death",
+}
+
+local function isKillerPlr(plr)
+	if plr == LP then return false end
+	if plr.Team then
+		local tn = tostring(plr.Team.Name):lower()
+		if tn:find("killer", 1, true) or tn:find("murder", 1, true) or tn:find("hunter", 1, true) then
+			return true
+		end
+		if tn:find("survivor", 1, true) or tn:find("innocent", 1, true) then
+			return false
+		end
+	end
+	local n = (plr.Name .. " " .. (plr.DisplayName or "")):lower()
+	if n:find("killer", 1, true) then return true end
+	return true -- unknown team: still check range/anim (safer for parry)
+end
+
+local function isAttackAnim(track, loose)
+	local name = (track.Name or ""):lower()
+	local anim = track.Animation
+	local aid = ""
+	if anim then aid = tostring(anim.AnimationId or ""):lower() end
+	local blob = name .. " " .. aid
+	for _, w in ipairs(parryIgnore) do
+		if blob:find(w, 1, true) then return false end
+	end
+	for _, w in ipairs(parryKeywords) do
+		if blob:find(w, 1, true) then return true end
+	end
+	if loose and track.IsPlaying and track.Length > 0 and track.Length < 2.2 then
+		-- short playing tracks near you are often swings
+		if track.TimePosition < 0.35 then return true end
+	end
+	return false
+end
+
+local function findParryTool()
+	local char = LP.Character
+	if not char then return nil end
+	local function match(t)
+		local n = t.Name:lower()
+		return n:find("dagger", 1, true) or n:find("parry", 1, true)
+			or n:find("knife", 1, true) or n:find("blade", 1, true)
+	end
+	for _, t in ipairs(char:GetChildren()) do
+		if t:IsA("Tool") and match(t) then return t end
+	end
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			if t:IsA("Tool") and match(t) then return t end
+		end
+	end
+	return nil
+end
+
+local function doParry()
+	if tick() - lastParry < 0.28 then return false end
+	local tool = findParryTool()
+	if not tool then return false end
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return false end
+	if tool.Parent ~= char then
+		pcall(function() hum:EquipTool(tool) end)
+	end
+	pcall(function() tool:Activate() end)
+	lastParry = tick()
+	return true
+end
+
+local function parryRange()
+	-- circle size maps to studs (same formula as visual circle)
+	return 3.6 + (S.CircleSize * 1.8)
+end
+
+local function TryAutoParry()
+	if not S.AutoParry then return end
+	if tick() - lastParry < 0.28 then return end
+	local myChar = LP.Character
+	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not myHRP then return end
+
+	local range = parryRange()
+	local sens = math.clamp(S.ParrySens, 1, 10)
+	local loose = sens >= 7
+	local timeGate = 0.05 + ((10 - sens) * 0.03)
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if not isKillerPlr(plr) then continue end
+		local char = plr.Character
+		if not char then continue end
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hrp or not hum or hum.Health <= 0 then continue end
+		local dist = (hrp.Position - myHRP.Position).Magnitude
+		if dist > range then continue end
+
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if not animator then
+			local animCtrl = hum:FindFirstChildOfClass("AnimationController")
+			animator = animCtrl and animCtrl:FindFirstChildOfClass("Animator")
+		end
+		if not animator then continue end
+
+		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+			if track.IsPlaying and isAttackAnim(track, loose) then
+				if track.TimePosition <= timeGate + 0.25 then
+					if doParry() then return end
+				end
+			end
+		end
+	end
+end
+
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
 	-- R6 Korblox: re-apply mesh every frame in case the game resets SpecialMesh
@@ -1829,6 +2019,7 @@ RS.RenderStepped:Connect(function()
 	end
 
 	UpdateCircle()
+	TryAutoParry()
 end)
 
 -- Aim lock (frame-rate independent)
