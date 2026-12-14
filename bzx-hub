@@ -906,7 +906,7 @@ end
 
 local function BuildSkill()
 	Clear()
-	Section("AUTO SKILL")
+	Section("AUTO SKILL  [N] on/off  [M] perfect")
 	Toggle("Enable", S.AutoSkill, function(v) S.AutoSkill = v end)
 	Toggle("Perfect Mode", S.Perfect, function(v) S.Perfect = v Notif(v and "Perfect" or "Normal") end)
 
@@ -1830,21 +1830,26 @@ local function cacheParryRemotes()
 end
 
 local function doParry()
-	if tick() - lastParry < 0.18 then return false end
+	-- no fake mouse/key spam — that was closing menus and breaking input
+	if tick() - lastParry < 0.55 then return false end
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then return false end
 
 	local tool = findParryTool()
-	if tool then
-		if tool.Parent ~= char then
-			pcall(function() hum:EquipTool(tool) end)
-		end
-		pcall(function() tool:Activate() end)
-		for _, d in ipairs(tool:GetDescendants()) do
-			if d:IsA("RemoteEvent") then pcall(function() d:FireServer() end) end
-			if d:IsA("BindableEvent") then pcall(function() d:Fire() end) end
-		end
+	if not tool then
+		print("[BZX Parry] no parry tool found")
+		return false
+	end
+
+	if tool.Parent ~= char then
+		pcall(function() hum:EquipTool(tool) end)
+	end
+	pcall(function() tool:Activate() end)
+
+	for _, d in ipairs(tool:GetDescendants()) do
+		if d:IsA("RemoteEvent") then pcall(function() d:FireServer() end) end
+		if d:IsA("BindableEvent") then pcall(function() d:Fire() end) end
 	end
 
 	for _, r in ipairs(cacheParryRemotes()) do
@@ -1856,20 +1861,8 @@ local function doParry()
 		end)
 	end
 
-	pcall(function()
-		if mouse1click then mouse1click() end
-	end)
-	pcall(function()
-		local vim = game:GetService("VirtualInputManager")
-		local cam = workspace.CurrentCamera
-		local vp = cam and cam.ViewportSize or Vector2.new(400, 300)
-		local x, y = vp.X * 0.5, vp.Y * 0.5
-		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
-		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
-	end)
-
 	lastParry = tick()
-	print("[BZX Parry] FIRE tool=", tool and tool.Name or "none")
+	print("[BZX Parry] FIRE tool=", tool.Name)
 	return true
 end
 
@@ -1913,31 +1906,26 @@ local function shouldParry(info, myHRP, sens)
 			facing = lookFlat.Unit:Dot(flat.Unit)
 		end
 	end
-	local minFace = 0.15 + ((10 - sens) * 0.04)
 
 	local prev = lastKillerDist[info.plr]
 	lastKillerDist[info.plr] = dist
 	local closing = 0
 	if prev then closing = prev - dist end
 
-	if dist <= math.clamp(2.2 + sens * 0.15, 2.2, 4.0) then
+	-- stricter: must be closing OR clearly facing, not just standing nearby
+	local closeBand = math.clamp(1.8 + sens * 0.12, 1.8, 3.2)
+	if dist <= closeBand and facing >= 0.35 then
 		return true, "close"
 	end
-	if facing >= minFace and closing > 0.02 then
+	if facing >= 0.55 and closing > 0.08 and dist <= range * 0.9 then
 		return true, "approach"
-	end
-	if facing >= 0.65 and dist <= range * 0.85 then
-		return true, "face"
-	end
-	if sens >= 8 and dist <= range * 0.7 then
-		return true, "sens"
 	end
 	return false, nil
 end
 
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.18 then return end
+	if tick() - lastParry < 0.55 then return end
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
@@ -1945,27 +1933,11 @@ local function TryAutoParry()
 	local range = parryRange()
 	local sens = math.clamp(S.ParrySens, 1, 10)
 	local info = getKillerCandidate(myHRP, range)
-
-	if not info then
-		if tick() - lastDebugPrint > 2 then
-			lastDebugPrint = tick()
-			print("[BZX Parry] no killer in range", string.format("%.1f", range))
-		end
-		return
-	end
-
-	if tick() - lastDebugPrint > 1 then
-		lastDebugPrint = tick()
-		local tool = findParryTool()
-		print(string.format(
-			"[BZX Parry] target=%s dist=%.1f range=%.1f tool=%s",
-			info.plr.Name, info.dist, range, tool and tool.Name or "NONE"
-		))
-	end
+	if not info then return end
 
 	local ok, reason = shouldParry(info, myHRP, sens)
 	if ok then
-		print("[BZX Parry] trigger:", reason)
+		print(string.format("[BZX Parry] trigger=%s dist=%.1f", reason, info.dist))
 		doParry()
 	end
 end
@@ -2281,6 +2253,18 @@ UIS.InputBegan:Connect(function(i, p)
 	if i.KeyCode == Enum.KeyCode.L then
 		S.Speed = not S.Speed
 		Notif(S.Speed and "Speed ON" or "Speed OFF")
+	end
+	-- N: toggle Auto Skill Check
+	if i.KeyCode == Enum.KeyCode.N then
+		S.AutoSkill = not S.AutoSkill
+		Notif(S.AutoSkill and "Skill Check ON" or "Skill Check OFF")
+		if CurrentBuild == BuildSkill then CurrentBuild() end
+	end
+	-- M: toggle Perfect / Normal skill check mode
+	if i.KeyCode == Enum.KeyCode.M then
+		S.Perfect = not S.Perfect
+		Notif(S.Perfect and "Skill: Perfect" or "Skill: Normal")
+		if CurrentBuild == BuildSkill then CurrentBuild() end
 	end
 end)
 
