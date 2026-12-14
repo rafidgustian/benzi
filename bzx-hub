@@ -1780,90 +1780,235 @@ local function parryRange()
 	return 3.6 + (S.CircleSize * 1.8)
 end
 
+local function toolScore(name)
+	local n = tostring(name):lower()
+	if n:find("parry", 1, true) then return 5 end
+	if n:find("dagger", 1, true) then return 5 end
+	if n:find("counter", 1, true) then return 4 end
+	if n:find("knife", 1, true) or n:find("blade", 1, true) then return 2 end
+	if n:find("sword", 1, true) or n:find("weapon", 1, true) then return 1 end
+	return 0
+end
+
 local function findParryTool()
 	local char = LP.Character
-	if not char then return nil end
-	local function score(t)
-		local n = t.Name:lower()
-		if n:find("parry", 1, true) then return 4 end
-		if n:find("dagger", 1, true) then return 4 end
-		if n:find("knife", 1, true) or n:find("blade", 1, true) then return 2 end
-		if n:find("sword", 1, true) or n:find("weapon", 1, true) then return 1 end
-		return 0
-	end
 	local best, bestS = nil, -1
 	local function consider(t)
-		if t:IsA("Tool") then
-			local s = score(t)
+		if not t then return end
+		if t:IsA("Tool") or t:IsA("HopperBin") then
+			local s = toolScore(t.Name)
 			if s > bestS then best, bestS = t, s end
 		end
 	end
-	for _, t in ipairs(char:GetChildren()) do consider(t) end
+	if char then
+		for _, t in ipairs(char:GetChildren()) do consider(t) end
+	end
 	local bp = LP:FindFirstChild("Backpack")
-	if bp then for _, t in ipairs(bp:GetChildren()) do consider(t) end end
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do consider(t) end
+	end
+	-- some games stash gear under Player / StarterGear folders
+	for _, folderName in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
+		local f = LP:FindFirstChild(folderName)
+		if f then
+			for _, t in ipairs(f:GetDescendants()) do consider(t) end
+		end
+	end
 	if best then return best end
-	for _, t in ipairs(char:GetChildren()) do
-		if t:IsA("Tool") then return t end
+	-- last resort: any Tool currently parented to character
+	if char then
+		for _, t in ipairs(char:GetChildren()) do
+			if t:IsA("Tool") then return t end
+		end
 	end
 	return nil
+end
+
+-- VD ability bar often uses ImageButton / TextButton, not a Tool
+local function findParryGuiButton()
+	local pg = LP:FindFirstChild("PlayerGui")
+	if not pg then return nil end
+	local best, bestS = nil, -1
+	for _, gui in ipairs(pg:GetDescendants()) do
+		if gui:IsA("ImageButton") or gui:IsA("TextButton") then
+			local blob = (gui.Name .. " " .. (gui.Text or "") .. " " .. tostring(gui.Image or "")):lower()
+			local s = 0
+			if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then s = 5
+			elseif blob:find("counter", 1, true) then s = 3
+			end
+			-- ability slots often named Ability1 / Skill1 / Item1 with a sword icon
+			if s == 0 and (blob:find("ability", 1, true) or blob:find("skill", 1, true) or blob:find("item", 1, true) or blob:find("slot", 1, true)) then
+				s = 1
+			end
+			if s > bestS then best, bestS = gui, s end
+		end
+	end
+	if bestS >= 3 then return best end
+	return bestS >= 1 and best or nil
+end
+
+local dumpedInv = false
+local function dumpInventoryOnce()
+	if dumpedInv then return end
+	dumpedInv = true
+	print("[BZX Parry] --- inventory dump ---")
+	local char = LP.Character
+	if char then
+		for _, t in ipairs(char:GetChildren()) do
+			if t:IsA("Tool") or t:IsA("Folder") or t:IsA("Model") then
+				print("  char:", t.ClassName, t.Name)
+			end
+		end
+	end
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			print("  backpack:", t.ClassName, t.Name)
+		end
+	else
+		print("  backpack: MISSING")
+	end
+	for _, n in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
+		local f = LP:FindFirstChild(n)
+		if f then
+			print("  player." .. n)
+			for _, t in ipairs(f:GetDescendants()) do
+				if t:IsA("Tool") then print("    tool:", t.Name) end
+			end
+		end
+	end
+	local btn = findParryGuiButton()
+	print("  guiBtn:", btn and (btn:GetFullName()) or "none")
+	print("[BZX Parry] --- end dump ---")
 end
 
 local function cacheParryRemotes()
 	if parryRemotes then return parryRemotes end
 	parryRemotes = {}
+	local function interesting(n)
+		n = n:lower()
+		return n:find("parry", 1, true)
+			or n:find("dagger", 1, true)
+			or n:find("counter", 1, true)
+			or n:find("useitem", 1, true)
+			or n:find("use_item", 1, true)
+			or n:find("itemuse", 1, true)
+			or n:find("ability", 1, true)
+			or n:find("activate", 1, true)
+			or n:find("skill", 1, true)
+			or n == "use"
+			or n == "item"
+			or n == "action"
+	end
 	local function scan(root, depth)
-		if depth > 5 or not root then return end
+		if depth > 6 or not root then return end
 		for _, ch in ipairs(root:GetChildren()) do
-			local n = ch.Name:lower()
-			if (ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") or ch:IsA("BindableEvent"))
-				and (n:find("parry", 1, true) or n:find("dagger", 1, true) or n:find("counter", 1, true)) then
-				table.insert(parryRemotes, ch)
+			if ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") or ch:IsA("BindableEvent") then
+				if interesting(ch.Name) then
+					table.insert(parryRemotes, ch)
+				end
 			end
-			if ch:IsA("Folder") or ch.Name == "Remotes" or ch.Name == "Events" then
+			if ch:IsA("Folder") or ch:IsA("Configuration") or ch.Name == "Remotes"
+				or ch.Name == "Events" or ch.Name == "Net" or ch.Name == "Network" then
 				scan(ch, depth + 1)
 			end
 		end
 	end
 	pcall(scan, game:GetService("ReplicatedStorage"), 0)
 	pcall(scan, LP:FindFirstChild("PlayerScripts"), 0)
+	pcall(scan, LP:FindFirstChild("PlayerGui"), 0)
 	return parryRemotes
 end
 
+local dumpedRemotes = false
+local function dumpRemotesOnce()
+	if dumpedRemotes then return end
+	dumpedRemotes = true
+	print("[BZX Parry] --- remote dump ---")
+	local function walk(root, depth)
+		if depth > 5 or not root then return end
+		for _, ch in ipairs(root:GetChildren()) do
+			if ch:IsA("RemoteEvent") or ch:IsA("RemoteFunction") then
+				print(" ", ch.ClassName, ch:GetFullName())
+			end
+			if ch:IsA("Folder") or ch.Name == "Remotes" or ch.Name == "Events" then
+				walk(ch, depth + 1)
+			end
+		end
+	end
+	pcall(walk, game:GetService("ReplicatedStorage"), 0)
+	print("[BZX Parry] --- end remote dump ---")
+end
+
+-- VD item ability: equipped in loadout, activated via hotbar / UseItem remote / LMB
 local function doParry()
-	-- no fake mouse/key spam — that was closing menus and breaking input
 	if tick() - lastParry < 0.55 then return false end
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then return false end
+	lastParry = tick()
 
-	local tool = findParryTool()
-	if not tool then
-		print("[BZX Parry] no parry tool found")
-		return false
-	end
+	dumpRemotesOnce()
 
-	if tool.Parent ~= char then
-		pcall(function() hum:EquipTool(tool) end)
-	end
-	pcall(function() tool:Activate() end)
-
-	for _, d in ipairs(tool:GetDescendants()) do
-		if d:IsA("RemoteEvent") then pcall(function() d:FireServer() end) end
-		if d:IsA("BindableEvent") then pcall(function() d:Fire() end) end
-	end
+	local fired = false
+	local argsList = {
+		{"Parrying Dagger"},
+		{"ParryingDagger"},
+		{"parrying_dagger"},
+		{"Parry"},
+		{"parry"},
+		{"Dagger"},
+		{"Item"},
+		{1},
+		{},
+	}
 
 	for _, r in ipairs(cacheParryRemotes()) do
-		pcall(function()
-			if r:IsA("RemoteEvent") then r:FireServer()
-			elseif r:IsA("RemoteFunction") then r:InvokeServer()
-			elseif r:IsA("BindableEvent") then r:Fire()
-			end
-		end)
+		for _, args in ipairs(argsList) do
+			local ok = pcall(function()
+				if r:IsA("RemoteEvent") then
+					r:FireServer(table.unpack(args))
+				elseif r:IsA("RemoteFunction") then
+					r:InvokeServer(table.unpack(args))
+				elseif r:IsA("BindableEvent") then
+					r:Fire(table.unpack(args))
+				end
+			end)
+			if ok then fired = true end
+		end
+		print("[BZX Parry] tried remote", r:GetFullName())
 	end
 
-	lastParry = tick()
-	print("[BZX Parry] FIRE tool=", tool.Name)
-	return true
+	-- click the in-match ability slot (bottom-left sword icon)
+	local guiBtn = findParryGuiButton()
+	if guiBtn then
+		pcall(function()
+			local vim = game:GetService("VirtualInputManager")
+			local pos = guiBtn.AbsolutePosition
+			local size = guiBtn.AbsoluteSize
+			local x = pos.X + size.X * 0.5
+			local y = pos.Y + size.Y * 0.5
+			-- Gui inset: AbsolutePosition is already screen-space for most executors
+			vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+			task.wait(0.02)
+			vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+		end)
+		pcall(function() guiBtn:Activate() end)
+		fired = true
+		print("[BZX Parry] clicked gui", guiBtn:GetFullName())
+	end
+
+	-- single controlled LMB (item bind in VD) — only once per cooldown, not spam
+	pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+		local x, y = vp.X * 0.5, vp.Y * 0.55
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.02)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+	fired = true
+
+	print("[BZX Parry] FIRE vd-item fired=", tostring(fired))
+	return fired
 end
 
 local function isSurvivorTeam(plr)
